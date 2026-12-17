@@ -1,0 +1,11 @@
+{
+  "name": "local-doc-rag-ui",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./src/local_doc_rag/static/input.css -o ./src/local_doc_rag/static/tailwind.css --minify"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.0",
+    "tailwindcss": "^4.1.0"
+  }
+}

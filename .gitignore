@@ -1,0 +1,38 @@
+# Environnements & dependances
+.venv/
+node_modules/
+bin/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Configuration locale & secrets
+.env
+.env.*
+!.env.example
+
+# Donnees personnelles, corpus, mails, index Qdrant & historiques
+Bibliotheque/
+Mails/
+Imports_Manuels/
+data/
+outputs/
+Sources.txt
+Charte.txt
+*.log
+.sync_rag.lock
+
+# Modeles Office internes (conserver uniquement templates/README.md)
+templates/*.pptx
+templates/*.docx
+templates/*.pdf
+templates/*.meta.json
+
+# OS / editeurs
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*

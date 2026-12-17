@@ -1,0 +1,37 @@
+[project]
+name = "local-doc-rag-mcp"
+version = "0.1.0"
+description = "Mini-RAG local sur CPU (Qdrant + FastEmbed) expose en serveur MCP stdio pour Antigravity"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "qdrant-client>=1.13.0",
+    "fastembed>=0.5.0",
+    "mcp>=2.0.0",
+    "python-docx>=1.1.2",
+    "python-pptx>=1.0.2",
+    "pymupdf>=1.25.0",
+    "python-dotenv>=1.0.1",
+    "extract-msg>=0.54.0",
+    "openpyxl>=3.1.5",
+    "xlrd>=2.0.2",
+    "starlette>=0.40.0",
+    "uvicorn>=0.30.0",
+    "python-multipart>=0.0.12",
+    "pillow>=10.0.0",
+    "httpx>=0.27.0",
+    "pywin32>=306; sys_platform == 'win32'",
+]
+
+[project.scripts]
+local-doc-rag-index = "local_doc_rag.indexer:main"
+local-doc-rag-mcp = "local_doc_rag.mcp_server:main"
+local-doc-rag-outlook = "local_doc_rag.outlook_sync:main"
+local-doc-rag-web = "local_doc_rag.web_app:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/local_doc_rag"]

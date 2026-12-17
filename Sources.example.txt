@@ -1,0 +1,6 @@
+# Exemple de fichier Sources.txt pour sync_rag.ps1 (miroir sens unique vers Bibliotheque/)
+# Une ligne par dossier source ; ajoutez `sauf "sous-dossier"` pour exclure un repertoire.
+# Les lignes commencant par # sont desactivees.
+#
+# "C:\Users\VotreNom\SharePoint\Projet_A"
+# "C:\Users\VotreNom\SharePoint\Qualite" sauf "C:\Users\VotreNom\SharePoint\Qualite\Archives"

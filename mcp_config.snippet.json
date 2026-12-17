@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "local-doc-rag": {
+      "command": "C:\\path\\to\\local-doc-rag\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "local_doc_rag.mcp_server"],
+      "env": {
+        "DOCS_DIRS": "C:\\path\\to\\local-doc-rag\\Bibliotheque",
+        "MAILS_DIRS": "C:\\path\\to\\local-doc-rag\\Mails",
+        "QDRANT_PATH": "C:\\path\\to\\local-doc-rag\\data\\qdrant_db",
+        "DENSE_MODEL": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+        "SPARSE_MODEL": "Qdrant/bm25"
+      }
+    }
+  }
+}
