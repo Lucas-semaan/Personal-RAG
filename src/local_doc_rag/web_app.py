@@ -371,6 +371,48 @@ def _build_rag_prompts(
     return system_prompt, user_prompt, combined_prompt
 
 
+def _build_direct_chat_prompts(
+    question: str,
+    history: list[dict[str, str]],
+    *,
+    memory_context: str = "",
+    extra_context: str = "",
+) -> tuple[str, str, str]:
+    """Return (system_prompt, user_prompt, combined_prompt) for direct LLM chat WITHOUT RAG."""
+    from datetime import datetime as _dt
+
+    now = _dt.now()
+    today_fr = format_french_date(now.date())
+    today_iso = now.date().isoformat()
+
+    sys_lines: list[str] = [
+        "Tu es un assistant IA francophone polyvalent, clair, precis et utile.",
+        f"DATE ACTUELLE : {today_fr} ({today_iso}), {now.strftime('%H:%M')}.",
+        "Reponds directement a l'utilisateur (mode Chat direct, sans recherche RAG dans la base documentaire).",
+    ]
+    if memory_context:
+        sys_lines.append("")
+        sys_lines.append(memory_context)
+    system_prompt = "\n".join(sys_lines)
+
+    user_lines: list[str] = []
+    if extra_context:
+        user_lines.append(extra_context.strip())
+        user_lines.append("")
+    if history:
+        user_lines.append("=== HISTORIQUE RECENT DE LA CONVERSATION ===")
+        for turn in history[-10:]:
+            role = "Utilisateur" if turn.get("role") == "user" else "Assistant"
+            content = str(turn.get("content", "")).strip()
+            if content:
+                user_lines.append(f"{role} : {content[:1500]}")
+        user_lines.append("")
+    user_lines.append(question.strip())
+    user_prompt = "\n".join(user_lines)
+    combined_prompt = f"{system_prompt}\n\n{user_prompt}"
+    return system_prompt, user_prompt, combined_prompt
+
+
 def _sse(event: str, payload: dict[str, Any]) -> bytes:
     data = json.dumps(payload, ensure_ascii=False)
     return f"event: {event}\ndata: {data}\n\n".encode("utf-8")
@@ -823,41 +865,64 @@ async def api_chat(request: Request) -> StreamingResponse:
 
         effective_query = slash_res["effective_query"] if slash_res else query
         extra_context = slash_res["extra_context"] if slash_res else ""
-        try:
-            sources, plan = await asyncio.to_thread(_smart_retrieve, effective_query, doc_types, top_k, project)
-        except Exception as exc:
-            yield _sse("error", {"message": f"Erreur de recherche RAG : {exc}"})
-            yield _sse("done", {})
-            return
 
-        search_ms = round((time.perf_counter() - t0) * 1000)
-        filter_lbl = plan.label
-        if slash_res:
-            filter_lbl = f"{slash_res['command']}" + (f" · {filter_lbl}" if filter_lbl else "")
-        yield _sse(
-            "sources",
-            {
-                "sources": sources,
-                "search_ms": search_ms,
-                "filter_label": filter_lbl,
-                "slash_command": slash_res["command"] if slash_res else None,
-                "enable_draft_action": bool(slash_res and slash_res.get("enable_draft_action")),
-            },
-        )
+        if mode == "direct" and slash_res is None:
+            sources = []
+            plan = None
+            search_ms = 0
+            yield _sse(
+                "sources",
+                {
+                    "sources": [],
+                    "search_ms": None,
+                    "filter_label": "Chat direct (sans RAG)",
+                    "slash_command": None,
+                    "enable_draft_action": False,
+                },
+            )
+            mem_ctx = await asyncio.to_thread(format_memory_context, settings, query, project=project)
+            system_prompt, user_prompt, combined_prompt = _build_direct_chat_prompts(
+                query,
+                history,
+                memory_context=mem_ctx,
+                extra_context=extra_context,
+            )
+        else:
+            try:
+                sources, plan = await asyncio.to_thread(_smart_retrieve, effective_query, doc_types, top_k, project)
+            except Exception as exc:
+                yield _sse("error", {"message": f"Erreur de recherche RAG : {exc}"})
+                yield _sse("done", {})
+                return
 
-        if mode == "search":
-            yield _sse("done", {"mode": "search", "search_ms": search_ms})
-            return
+            search_ms = round((time.perf_counter() - t0) * 1000)
+            filter_lbl = plan.label
+            if slash_res:
+                filter_lbl = f"{slash_res['command']}" + (f" · {filter_lbl}" if filter_lbl else "")
+            yield _sse(
+                "sources",
+                {
+                    "sources": sources,
+                    "search_ms": search_ms,
+                    "filter_label": filter_lbl,
+                    "slash_command": slash_res["command"] if slash_res else None,
+                    "enable_draft_action": bool(slash_res and slash_res.get("enable_draft_action")),
+                },
+            )
 
-        mem_ctx = await asyncio.to_thread(format_memory_context, settings, effective_query, project=project)
-        system_prompt, user_prompt, combined_prompt = _build_rag_prompts(
-            query,
-            sources,
-            history,
-            plan=plan,
-            memory_context=mem_ctx,
-            extra_context=extra_context,
-        )
+            if mode == "search":
+                yield _sse("done", {"mode": "search", "search_ms": search_ms})
+                return
+
+            mem_ctx = await asyncio.to_thread(format_memory_context, settings, effective_query, project=project)
+            system_prompt, user_prompt, combined_prompt = _build_rag_prompts(
+                query,
+                sources,
+                history,
+                plan=plan,
+                memory_context=mem_ctx,
+                extra_context=extra_context,
+            )
         t_llm = time.perf_counter()
         cfg = load_llm_config()
         eff_provider = provider_id or cfg.get("active_provider") or "agy"
@@ -895,11 +960,11 @@ async def api_chat(request: Request) -> StreamingResponse:
         yield _sse(
             "done",
             {
-                "mode": "llm",
+                "mode": "direct" if (mode == "direct" and slash_res is None) else "llm",
                 "provider": eff_provider,
                 "provider_label": final_provider_label,
                 "model": final_model,
-                "search_ms": search_ms,
+                "search_ms": None if (mode == "direct" and slash_res is None) else search_ms,
                 "llm_ms": llm_ms,
                 "stats": final_stats,
                 "slash_command": slash_res["command"] if slash_res else None,

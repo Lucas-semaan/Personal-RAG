@@ -14,7 +14,7 @@ const state = {
   currentChatId: null,
   historyFilter: "",
   selectedTypes: new Set(), // empty = all
-  mode: "llm", // "llm" | "search"
+  mode: "llm", // "llm" | "direct" | "search"
   streaming: false,
   abortController: null,
   drawerFilePath: null,
@@ -338,12 +338,15 @@ function renderSourceCardsHtml(sources, msgUid, collapsed = false) {
 function buildStatusPillsHtml(msg) {
   const parts = [];
   if (msg.statusText) parts.push(`<span class="text-xs text-zinc-500 dark:text-zinc-400">${escapeHtml(msg.statusText)}</span>`);
-  if (msg.filterLabel) parts.push(`<span class="px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">📅 ${escapeHtml(msg.filterLabel)}</span>`);
+  if (msg.filterLabel) {
+    const icon = msg.mode === "direct" ? "💬" : "📅";
+    parts.push(`<span class="px-2 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">${icon} ${escapeHtml(msg.filterLabel)}</span>`);
+  }
   if (msg.providerLabel || msg.model) {
     const label = [msg.providerLabel, msg.model].filter(Boolean).join(" · ");
     parts.push(`<span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-[11px] text-zinc-600 dark:text-zinc-300">${escapeHtml(label)}</span>`);
   }
-  if (msg.searchMs != null) parts.push(`<span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] text-zinc-500 dark:text-zinc-400">RAG ${msg.searchMs} ms</span>`);
+  if (msg.mode !== "direct" && msg.searchMs != null) parts.push(`<span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] text-zinc-500 dark:text-zinc-400">RAG ${msg.searchMs} ms</span>`);
   if (msg.llmMs != null) parts.push(`<span class="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-[11px] text-zinc-500 dark:text-zinc-400">IA ${(msg.llmMs / 1000).toFixed(1)} s</span>`);
   return parts.join("");
 }
@@ -484,7 +487,9 @@ async function sendQuery(overrideText = null) {
     content: "",
     sources: [],
     streaming: true,
-    statusText: "Recherche hybride dans Qdrant…",
+    statusText: state.mode === "direct"
+      ? `${activeProvObj?.short_label || activeProvider} répond en direct…`
+      : "Recherche hybride dans Qdrant…",
     provider: activeProvider,
     providerLabel: activeProvObj?.short_label || activeProvider,
     model: null,
@@ -574,7 +579,9 @@ async function sendQuery(overrideText = null) {
           if (payload.llm_ms != null) assistantMsg.llmMs = payload.llm_ms;
           assistantMsg.statusText = state.mode === "search"
             ? "Recherche terminée"
-            : (assistantMsg.error ? "Terminé avec avertissement" : "Réponse sourcée");
+            : (assistantMsg.error
+              ? "Terminé avec avertissement"
+              : (state.mode === "direct" ? "Chat direct" : "Réponse sourcée"));
           refreshAssistantFull(assistantMsg);
         }
       }
@@ -1236,6 +1243,20 @@ function syncModeButtonStyles() {
         : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
     }`;
   });
+  const isDirect = state.mode === "direct";
+  const filtersEl = $("typeFilters");
+  if (filtersEl) {
+    filtersEl.classList.toggle("opacity-40", isDirect);
+    filtersEl.classList.toggle("pointer-events-none", isDirect);
+  }
+  const input = $("promptInput");
+  if (input) {
+    input.placeholder = isDirect
+      ? "Discutez directement avec l'IA sélectionnée (sans recherche RAG)…"
+      : state.mode === "search"
+        ? "Rechercher des extraits dans votre base documentaire locale…"
+        : "Posez une question à votre base documentaire locale…";
+  }
 }
 
 function applyTheme(theme) {
@@ -1480,15 +1501,22 @@ function bindEvents() {
   // Native folder picker
   $("btnPickFolder").addEventListener("click", async () => {
     const btn = $("btnPickFolder");
+    const prevLabel = btn.textContent;
     btn.disabled = true;
+    btn.textContent = "Ouverture…";
     try {
       const resp = await fetch("/api/sources/pick-folder", { method: "POST" });
       const data = await resp.json();
-      if (data.path) $("addFolderPath").value = data.path;
+      if (!resp.ok) throw new Error(data.error || "Erreur HTTP " + resp.status);
+      if (data.path) {
+        $("addFolderPath").value = data.path;
+        showToast("Dossier sélectionné : " + data.path);
+      }
     } catch (err) {
       showToast("Sélecteur indisponible : " + err.message);
     } finally {
       btn.disabled = false;
+      btn.textContent = prevLabel;
     }
   });
 

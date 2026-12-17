@@ -354,28 +354,80 @@ def delete_manual_file(settings: Settings, file_path: str) -> dict[str, Any]:
 
 
 def pick_folder_native() -> str | None:
-    """Open a native Windows folder selection dialog and return the chosen path."""
+    """Open a modern native OS folder picker (topmost, Explorer/IFileOpenDialog on Windows)."""
+    import base64
+
+    # 1. Preferred: native tkinter.filedialog.askdirectory in an isolated subprocess
+    #    (uses modern Windows IFileOpenDialog with Quick Access/OneDrive and stays strictly topmost)
+    tk_code = (
+        "import sys, tkinter as tk\n"
+        "from tkinter import filedialog\n"
+        "root = tk.Tk()\n"
+        "root.withdraw()\n"
+        "try:\n"
+        "    root.wm_attributes('-topmost', True)\n"
+        "    root.lift()\n"
+        "    root.focus_force()\n"
+        "except Exception:\n"
+        "    pass\n"
+        "chosen = filedialog.askdirectory(\n"
+        "    parent=root,\n"
+        "    title='Sélectionner un dossier à ajouter au RAG local',\n"
+        "    mustexist=True,\n"
+        ")\n"
+        "root.destroy()\n"
+        "if chosen:\n"
+        "    sys.stdout.buffer.write(chosen.encode('utf-8'))\n"
+    )
+    py_exe = sys.executable
+    # Under pythonw.exe, prefer sibling python.exe so stdout pipe is reliably captured
+    if sys.platform == "win32" and Path(py_exe).name.lower() == "pythonw.exe":
+        sibling = Path(py_exe).with_name("python.exe")
+        if sibling.exists():
+            py_exe = str(sibling)
+
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    try:
+        proc = subprocess.run(
+            [py_exe, "-c", tk_code],
+            capture_output=True,
+            creationflags=flags,
+            timeout=180,
+        )
+        if proc.returncode == 0:
+            chosen = proc.stdout.decode("utf-8", errors="replace").strip()
+            if chosen:
+                return str(Path(chosen))
+            return None
+    except Exception:
+        pass
+
+    # 2. Windows PowerShell fallback (-EncodedCommand UTF-16LE avoids any quoting/accent bug)
     if sys.platform != "win32":
         return None
     ps_script = (
-        "Add-Type -AssemblyName System.Windows.Forms; "
-        "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; "
-        "$dlg.Description = 'Sélectionner un dossier à ajouter au RAG local'; "
-        "$dlg.ShowNewFolderButton = $false; "
-        "$top = New-Object System.Windows.Forms.Form; $top.TopMost = $true; "
-        "if ($dlg.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) { "
-        "  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-        "  Write-Output $dlg.SelectedPath "
-        "}"
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
+        "Add-Type -AssemblyName System.Windows.Forms\n"
+        "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog\n"
+        "$dlg.Description = 'Selectionner un dossier a ajouter au RAG local'\n"
+        "$dlg.ShowNewFolderButton = $false\n"
+        "$owner = New-Object System.Windows.Forms.Form\n"
+        "$owner.TopMost = $true\n"
+        "$owner.StartPosition = 'CenterScreen'\n"
+        "$owner.Opacity = 0\n"
+        "$owner.ShowInTaskbar = $false\n"
+        "$owner.Show()\n"
+        "$owner.Activate()\n"
+        "$res = $dlg.ShowDialog($owner)\n"
+        "$owner.Close()\n"
+        "if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }\n"
     )
+    enc = base64.b64encode(ps_script.encode("utf-16le")).decode("ascii")
     proc = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-STA", "-Command", ps_script],
+        ["powershell.exe", "-NoProfile", "-STA", "-EncodedCommand", enc],
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        creationflags=subprocess.CREATE_NO_WINDOW,
+        creationflags=flags,
         timeout=180,
     )
-    chosen = (proc.stdout or "").strip()
+    chosen = proc.stdout.decode("utf-8", errors="replace").strip()
     return chosen or None
