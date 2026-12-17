@@ -29,7 +29,18 @@ from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from .automation import BackgroundAutomationManager
+from .briefings import build_daily_briefing, get_latest_briefing
 from .config import PROJECT_ROOT, Settings, load_settings
+from .knowledge_graph import (
+    find_document_versions,
+    get_graph_overview,
+    query_knowledge_graph,
+    rebuild_knowledge_graph,
+)
+from .mcp_server import mcp as mcp_server_instance
+from .memory import forget_memory, format_memory_context, list_memories, remember_fact
+from .outlook_connectors import create_outlook_draft, list_upcoming_meetings
 from .providers import (
     PROVIDER_METADATA,
     get_providers_status,
@@ -37,6 +48,7 @@ from .providers import (
     save_llm_config,
     stream_llm_answer,
 )
+from .skills_engine import list_all_skills, resolve_slash_command
 from .sources_manager import (
     add_source_folder,
     delete_manual_file,
@@ -48,6 +60,7 @@ from .sources_manager import (
     toggle_or_remove_source_folder,
 )
 from .temporal import TemporalPlan, format_french_date, parse_temporal_query, search_mails_by_date
+from .zotero_connector import get_zotero_stats, search_zotero
 
 logger = logging.getLogger("local_doc_rag.web")
 
@@ -250,6 +263,8 @@ def _is_path_allowed(target: Path, settings: Settings) -> bool:
         settings.templates_dir,
         settings.outputs_dir,
     ]
+    if settings.zotero_dir is not None:
+        allowed_roots.append(settings.zotero_dir)
     for root in allowed_roots:
         try:
             resolved.relative_to(root.resolve())
@@ -264,6 +279,9 @@ def _build_rag_prompts(
     sources: list[dict[str, Any]],
     history: list[dict[str, str]],
     plan: TemporalPlan | None = None,
+    *,
+    memory_context: str = "",
+    extra_context: str = "",
 ) -> tuple[str, str, str]:
     """Return (system_prompt, user_prompt, combined_prompt) for API and CLI providers."""
     from datetime import datetime as _dt
@@ -281,12 +299,15 @@ def _build_rag_prompts(
             f"FILTRE APPLIQUE PAR LE RAG : {plan.label} "
             f"({len(sources)} element(s) trouve(s) dans la base locale)."
         )
+    if memory_context:
+        sys_lines.append("")
+        sys_lines.append(memory_context)
     sys_lines.extend(
         [
             "REGLES STRICTES :",
             "1. Reponds en francais clair, structure (titres courts, puces, tableaux Markdown si utile) et concis.",
-            "2. Appuie-toi UNIQUEMENT sur les EXTRAITS SOURCES fournis pour les faits, chiffres, dates, noms et decisions.",
-            "3. Cite systematiquement tes sources avec des crochets numerotes correspondant aux extraits : [1], [2], etc.",
+            "2. Appuie-toi UNIQUEMENT sur les EXTRAITS SOURCES (et le contexte connecte fourni) pour les faits, chiffres, dates, noms et decisions.",
+            "3. Cite systematiquement tes sources avec des crochets numerotes correspondant aux extraits : [1], [2], etc. (ou [Z1] pour Zotero).",
             "4. Si aucun extrait ne correspond a la periode ou au sujet demande, dis-le clairement et invite l'utilisateur a synchroniser les sources ou mails depuis le panneau lateral.",
             "5. N'utilise aucun outil externe, ne lis pas de fichiers locaux et n'execute aucune commande : tout le contexte necessaire est deja fourni.",
         ]
@@ -294,6 +315,10 @@ def _build_rag_prompts(
     system_prompt = "\n".join(sys_lines)
 
     user_lines: list[str] = []
+    if extra_context:
+        user_lines.append("=== CONTEXTE CONNECTÉ (WORKFLOW / OUTLOOK / ZOTERO / GRAPHE) ===")
+        user_lines.append(extra_context.strip())
+        user_lines.append("")
     if history:
         user_lines.append("=== HISTORIQUE RECENT DE LA CONVERSATION ===")
         for turn in history[-6:]:
@@ -772,20 +797,51 @@ async def api_chat(request: Request) -> StreamingResponse:
             return
 
         t0 = time.perf_counter()
+        settings = _get_settings()
+        slash_res = await asyncio.to_thread(resolve_slash_command, settings, query, project=project)
+        if slash_res is not None and slash_res.get("direct_markdown"):
+            yield _sse(
+                "sources",
+                {"sources": [], "search_ms": round((time.perf_counter() - t0) * 1000), "filter_label": slash_res["command"]},
+            )
+            yield _sse("meta", {"provider": "skill", "provider_label": f"Skill {slash_res['command']}", "model": "local"})
+            yield _sse("delta", {"text": slash_res["direct_markdown"]})
+            yield _sse(
+                "done",
+                {
+                    "mode": "skill",
+                    "provider": "skill",
+                    "provider_label": f"Skill {slash_res['command']}",
+                    "model": "local",
+                    "search_ms": round((time.perf_counter() - t0) * 1000),
+                    "llm_ms": 0,
+                    "slash_command": slash_res["command"],
+                    "enable_draft_action": False,
+                },
+            )
+            return
+
+        effective_query = slash_res["effective_query"] if slash_res else query
+        extra_context = slash_res["extra_context"] if slash_res else ""
         try:
-            sources, plan = await asyncio.to_thread(_smart_retrieve, query, doc_types, top_k, project)
+            sources, plan = await asyncio.to_thread(_smart_retrieve, effective_query, doc_types, top_k, project)
         except Exception as exc:
             yield _sse("error", {"message": f"Erreur de recherche RAG : {exc}"})
             yield _sse("done", {})
             return
 
         search_ms = round((time.perf_counter() - t0) * 1000)
+        filter_lbl = plan.label
+        if slash_res:
+            filter_lbl = f"{slash_res['command']}" + (f" · {filter_lbl}" if filter_lbl else "")
         yield _sse(
             "sources",
             {
                 "sources": sources,
                 "search_ms": search_ms,
-                "filter_label": plan.label,
+                "filter_label": filter_lbl,
+                "slash_command": slash_res["command"] if slash_res else None,
+                "enable_draft_action": bool(slash_res and slash_res.get("enable_draft_action")),
             },
         )
 
@@ -793,8 +849,14 @@ async def api_chat(request: Request) -> StreamingResponse:
             yield _sse("done", {"mode": "search", "search_ms": search_ms})
             return
 
+        mem_ctx = await asyncio.to_thread(format_memory_context, settings, effective_query, project=project)
         system_prompt, user_prompt, combined_prompt = _build_rag_prompts(
-            query, sources, history, plan=plan
+            query,
+            sources,
+            history,
+            plan=plan,
+            memory_context=mem_ctx,
+            extra_context=extra_context,
         )
         t_llm = time.perf_counter()
         cfg = load_llm_config()
@@ -840,6 +902,8 @@ async def api_chat(request: Request) -> StreamingResponse:
                 "search_ms": search_ms,
                 "llm_ms": llm_ms,
                 "stats": final_stats,
+                "slash_command": slash_res["command"] if slash_res else None,
+                "enable_draft_action": bool(slash_res and slash_res.get("enable_draft_action")),
             },
         )
 
@@ -908,8 +972,12 @@ async def api_sync(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Une synchronisation est déjà en cours."}, status_code=409)
     async with _sync_lock:
         try:
-            _reload_settings()
+            settings = _reload_settings()
             summary = await asyncio.to_thread(lambda: _get_store().sync(False))
+            try:
+                summary["knowledge_graph"] = await asyncio.to_thread(rebuild_knowledge_graph, settings)
+            except Exception:
+                pass
             return JSONResponse(summary)
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
@@ -925,16 +993,406 @@ async def api_sync_outlook(request: Request) -> JSONResponse:
             settings = _reload_settings()
             outlook_res = await asyncio.to_thread(lambda: sync_outlook_to_dir(settings=settings, force=False))
             index_res = await asyncio.to_thread(lambda: _get_store().sync(False))
+            try:
+                await asyncio.to_thread(rebuild_knowledge_graph, settings)
+            except Exception:
+                pass
             return JSONResponse({"outlook_export": outlook_res, "index_sync": index_res})
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+# --- Pillar 2 : Outlook Calendar & Drafts (HITL), Zotero, OpenAI API, Webhooks ---
+
+
+async def api_outlook_meetings(request: Request) -> JSONResponse:
+    days_ahead = int(request.query_params.get("days_ahead", "7"))
+    days_back = int(request.query_params.get("days_back", "0"))
+    try:
+        res = await asyncio.to_thread(list_upcoming_meetings, days_ahead, days_back)
+        return JSONResponse(res)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc), "meetings": [], "count": 0}, status_code=500)
+
+
+async def api_outlook_draft(request: Request) -> JSONResponse:
+    body = await request.json()
+    try:
+        res = await asyncio.to_thread(
+            create_outlook_draft,
+            str(body.get("to", "") or ""),
+            str(body.get("subject", "") or ""),
+            str(body.get("body", "") or ""),
+            cc=str(body.get("cc", "") or ""),
+            reply_to_entry_id=str(body.get("reply_to_entry_id", "") or "") or None,
+            reply_all=bool(body.get("reply_all", False)),
+            open_window=bool(body.get("open_window", True)),
+        )
+        return JSONResponse(res)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+async def api_zotero_stats(request: Request) -> JSONResponse:
+    try:
+        res = await asyncio.to_thread(get_zotero_stats, _get_settings())
+        return JSONResponse(res)
+    except Exception as exc:
+        return JSONResponse({"available": False, "error": str(exc)}, status_code=500)
+
+
+async def api_zotero_search(request: Request) -> JSONResponse:
+    body = await request.json()
+    query = str(body.get("query", "") or "").strip()
+    collection = str(body.get("collection", "") or "").strip() or None
+    year_from = body.get("year_from")
+    limit = int(body.get("limit", 10))
+    try:
+        res = await asyncio.to_thread(
+            search_zotero,
+            query,
+            settings=_get_settings(),
+            collection=collection,
+            year_from=int(year_from) if year_from else None,
+            limit=limit,
+        )
+        return JSONResponse(res)
+    except Exception as exc:
+        return JSONResponse({"available": False, "results": [], "error": str(exc)}, status_code=500)
+
+
+# --- Pillar 3 : Proactive Briefings, Skills & Background Automations ---
+
+
+async def api_briefing(request: Request) -> JSONResponse:
+    days_back = int(request.query_params.get("days_back", "2"))
+    days_ahead = int(request.query_params.get("days_ahead", "7"))
+    refresh = request.query_params.get("refresh", "1") != "0"
+    settings = _get_settings()
+    try:
+        if not refresh:
+            cached = await asyncio.to_thread(get_latest_briefing, settings)
+            if cached is not None:
+                return JSONResponse(cached)
+        brief = await asyncio.to_thread(
+            build_daily_briefing, settings, days_back=days_back, days_ahead=days_ahead, save=True
+        )
+        return JSONResponse(brief)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+async def api_skills(request: Request) -> JSONResponse:
+    return JSONResponse({"skills": list_all_skills(_get_settings())})
+
+
+def _auto_sync_cb() -> dict[str, Any]:
+    with _store_lock:
+        return _get_store().sync(force=False)
+
+
+def _auto_outlook_cb() -> dict[str, Any]:
+    from .outlook_sync import sync_outlook_to_dir
+
+    settings = _reload_settings()
+    ol = sync_outlook_to_dir(settings=settings, force=False)
+    with _store_lock:
+        idx = _get_store().sync(force=False)
+    return {"outlook_export": ol, "index_sync": idx}
+
+
+_automation = BackgroundAutomationManager(
+    settings_getter=_get_settings,
+    sync_callback=_auto_sync_cb,
+    outlook_callback=_auto_outlook_cb,
+)
+
+
+async def api_get_automation(request: Request) -> JSONResponse:
+    return JSONResponse(_automation.status())
+
+
+async def api_update_automation(request: Request) -> JSONResponse:
+    body = await request.json()
+    watcher_enabled = body.get("watcher_enabled")
+    poll_minutes = body.get("outlook_poll_minutes")
+    try:
+        status = await asyncio.to_thread(
+            _automation.configure,
+            watcher_enabled=bool(watcher_enabled) if watcher_enabled is not None else None,
+            outlook_poll_minutes=int(poll_minutes) if poll_minutes is not None else None,
+            persist=True,
+        )
+        return JSONResponse(status)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+# --- Pillar 4 : Persistent Memory, LightRAG Knowledge Graph & Document Versions ---
+
+
+async def api_get_memory(request: Request) -> JSONResponse:
+    category = request.query_params.get("category") or None
+    project = request.query_params.get("project") or None
+    items = await asyncio.to_thread(list_memories, _get_settings(), category=category, project=project)
+    return JSONResponse({"count": len(items), "memories": items})
+
+
+async def api_add_memory(request: Request) -> JSONResponse:
+    body = await request.json()
+    try:
+        res = await asyncio.to_thread(
+            remember_fact,
+            _get_settings(),
+            str(body.get("content", "") or ""),
+            category=str(body.get("category", "general") or "general"),
+            project=str(body.get("project", "") or ""),
+            tags=body.get("tags") if isinstance(body.get("tags"), list) else None,
+            source="web_ui",
+        )
+        return JSONResponse(res)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+async def api_delete_memory(request: Request) -> JSONResponse:
+    mem_id = request.path_params.get("memory_id", "")
+    try:
+        res = await asyncio.to_thread(forget_memory, _get_settings(), mem_id)
+        return JSONResponse(res)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+
+
+async def api_graph(request: Request) -> JSONResponse:
+    entity = (request.query_params.get("entity") or "").strip()
+    limit = int(request.query_params.get("limit", "20"))
+    settings = _get_settings()
+    try:
+        if entity:
+            data = await asyncio.to_thread(query_knowledge_graph, settings, entity, limit=limit)
+        else:
+            data = await asyncio.to_thread(get_graph_overview, settings, top_n=min(limit, 20))
+        return JSONResponse(data)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+async def api_graph_rebuild(request: Request) -> JSONResponse:
+    try:
+        res = await asyncio.to_thread(rebuild_knowledge_graph, _get_settings())
+        return JSONResponse(res)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+async def api_versions(request: Request) -> JSONResponse:
+    query = (request.query_params.get("query") or "").strip()
+    project = (request.query_params.get("project") or "").strip() or None
+    try:
+        res = await asyncio.to_thread(find_document_versions, _get_settings(), query=query, project=project)
+        return JSONResponse(res)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+# --- OpenAI-compatible API (/v1/models, /v1/chat/completions) & Webhook Trigger ---
+
+
+async def api_openai_models(request: Request) -> JSONResponse:
+    now_ts = int(time.time())
+    return JSONResponse(
+        {
+            "object": "list",
+            "data": [
+                {"id": "personal-rag", "object": "model", "created": now_ts, "owned_by": "local-doc-rag"},
+                {"id": "personal-rag-search", "object": "model", "created": now_ts, "owned_by": "local-doc-rag"},
+            ],
+        }
+    )
+
+
+async def api_openai_chat_completions(request: Request) -> Any:
+    """OpenAI-compatible /v1/chat/completions endpoint for Open WebUI, Cherry Studio, Cursor, n8n."""
+    body = await request.json()
+    messages = body.get("messages") or []
+    req_model = str(body.get("model") or "personal-rag")
+    stream_mode = bool(body.get("stream", False))
+
+    user_query = ""
+    history: list[dict[str, str]] = []
+    for msg in messages:
+        role = str(msg.get("role", ""))
+        content = msg.get("content", "")
+        if isinstance(content, list):
+            content = " ".join(str(p.get("text", "")) for p in content if isinstance(p, dict))
+        content = str(content or "").strip()
+        if role in {"user", "assistant"} and content:
+            history.append({"role": role, "content": content})
+    if history and history[-1]["role"] == "user":
+        user_query = history[-1]["content"]
+        history = history[:-1]
+
+    if not user_query:
+        return JSONResponse({"error": {"message": "No user message provided."}}, status_code=400)
+
+    settings = _get_settings()
+    sources, plan = await asyncio.to_thread(_smart_retrieve, user_query, None, 6, None)
+    completion_id = f"chatcmpl-rag-{int(time.time())}"
+    created = int(time.time())
+
+    if req_model == "personal-rag-search":
+        lines = [f"### Résultats Personal-RAG ({len(sources)})"]
+        for idx, s in enumerate(sources, start=1):
+            lines.append(
+                f"- **[{idx}] {s.get('file_name')}** ({s.get('unit_label')}, score {s.get('score', 0):.3f})\n"
+                f"  {str(s.get('excerpt', ''))[:320]}"
+            )
+        answer_text = "\n".join(lines)
+        if not stream_mode:
+            return JSONResponse(
+                {
+                    "id": completion_id,
+                    "object": "chat.completion",
+                    "created": created,
+                    "model": req_model,
+                    "choices": [{"index": 0, "message": {"role": "assistant", "content": answer_text}, "finish_reason": "stop"}],
+                }
+            )
+
+    mem_ctx = await asyncio.to_thread(format_memory_context, settings, user_query)
+    system_prompt, user_prompt, combined_prompt = _build_rag_prompts(
+        user_query, sources, history, plan=plan, memory_context=mem_ctx
+    )
+    cfg = load_llm_config()
+    eff_provider = cfg.get("active_provider") or "agy"
+
+    if stream_mode:
+        async def _openai_sse() -> AsyncIterator[bytes]:
+            if req_model == "personal-rag-search":
+                chunk = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": req_model,
+                    "choices": [{"index": 0, "delta": {"role": "assistant", "content": answer_text}, "finish_reason": None}],
+                }
+                yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8")
+            else:
+                async for evt_name, evt_data in stream_llm_answer(
+                    provider_id=eff_provider,
+                    model=None,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    combined_prompt=combined_prompt,
+                ):
+                    if evt_name == "delta" and evt_data.get("text"):
+                        chunk = {
+                            "id": completion_id,
+                            "object": "chat.completion.chunk",
+                            "created": created,
+                            "model": req_model,
+                            "choices": [{"index": 0, "delta": {"content": evt_data["text"]}, "finish_reason": None}],
+                        }
+                        yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8")
+            end_chunk = {
+                "id": completion_id,
+                "object": "chat.completion.chunk",
+                "created": created,
+                "model": req_model,
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            }
+            yield f"data: {json.dumps(end_chunk)}\n\ndata: [DONE]\n\n".encode("utf-8")
+
+        return StreamingResponse(_openai_sse(), media_type="text/event-stream")
+
+    chunks_acc: list[str] = []
+    async for evt_name, evt_data in stream_llm_answer(
+        provider_id=eff_provider,
+        model=None,
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        combined_prompt=combined_prompt,
+    ):
+        if evt_name == "delta" and evt_data.get("text"):
+            chunks_acc.append(str(evt_data["text"]))
+        elif evt_name == "error":
+            return JSONResponse({"error": {"message": str(evt_data.get("message", "LLM error"))}}, status_code=500)
+
+    return JSONResponse(
+        {
+            "id": completion_id,
+            "object": "chat.completion",
+            "created": created,
+            "model": req_model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "".join(chunks_acc)},
+                    "finish_reason": "stop",
+                }
+            ],
+        }
+    )
+
+
+async def api_webhook_trigger(request: Request) -> JSONResponse:
+    """Webhook local pour Power Automate / n8n / raccourcis Windows."""
+    settings = _get_settings()
+    if settings.webhook_secret:
+        provided = (request.headers.get("x-webhook-secret") or request.query_params.get("secret") or "").strip()
+        if provided != settings.webhook_secret:
+            return JSONResponse({"error": "Invalid webhook secret."}, status_code=401)
+
+    body = await request.json()
+    action = str(body.get("action", "") or "").strip().lower()
+    try:
+        if action == "sync":
+            res = await asyncio.to_thread(_auto_sync_cb)
+            return JSONResponse({"action": action, "result": res})
+        if action == "outlook_sync":
+            res = await asyncio.to_thread(_auto_outlook_cb)
+            return JSONResponse({"action": action, "result": res})
+        if action == "briefing":
+            res = await asyncio.to_thread(
+                build_daily_briefing,
+                settings,
+                days_back=int(body.get("days_back", 2)),
+                days_ahead=int(body.get("days_ahead", 7)),
+            )
+            return JSONResponse({"action": action, "result": res})
+        if action == "search":
+            q = str(body.get("query", "") or "").strip()
+            results, _ = await asyncio.to_thread(_smart_retrieve, q, body.get("doc_types"), int(body.get("top_k", 6)), body.get("project"))
+            return JSONResponse({"action": action, "count": len(results), "results": results})
+        if action == "graph_rebuild":
+            res = await asyncio.to_thread(rebuild_knowledge_graph, settings)
+            return JSONResponse({"action": action, "result": res})
+        return JSONResponse(
+            {"error": "Action inconnue. Attendu : sync | outlook_sync | briefing | search | graph_rebuild"},
+            status_code=400,
+        )
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+_mcp_http_app = mcp_server_instance.streamable_http_app(
+    streamable_http_path="/",
+    stateless_http=True,
+    host="127.0.0.1",
+)
 
 
 @asynccontextmanager
 async def _lifespan(app: Starlette) -> AsyncIterator[None]:
     t = threading.Thread(target=_warm_embedders, daemon=True, name="rag-embedder-warmup")
     t.start()
-    yield
+    _automation.start_from_config()
+    async with mcp_server_instance.session_manager.run():
+        yield
+    _automation.stop()
     with _store_lock:
         if _store is not None:
             _store.close_cached_client()
@@ -966,6 +1424,28 @@ app = Starlette(
         Route("/api/open-file", api_open_file, methods=["POST"]),
         Route("/api/sync", api_sync, methods=["POST"]),
         Route("/api/sync-outlook", api_sync_outlook, methods=["POST"]),
+        # Pillar 2 : Outlook Calendar/Drafts, Zotero, OpenAI API, Webhooks
+        Route("/api/outlook/meetings", api_outlook_meetings, methods=["GET"]),
+        Route("/api/outlook/draft", api_outlook_draft, methods=["POST"]),
+        Route("/api/zotero/stats", api_zotero_stats, methods=["GET"]),
+        Route("/api/zotero/search", api_zotero_search, methods=["POST"]),
+        Route("/v1/models", api_openai_models, methods=["GET"]),
+        Route("/v1/chat/completions", api_openai_chat_completions, methods=["POST"]),
+        Route("/api/webhook/trigger", api_webhook_trigger, methods=["POST"]),
+        # Pillar 3 : Briefings, Skills & Background Automations
+        Route("/api/briefing", api_briefing, methods=["GET"]),
+        Route("/api/skills", api_skills, methods=["GET"]),
+        Route("/api/automation", api_get_automation, methods=["GET"]),
+        Route("/api/automation", api_update_automation, methods=["POST"]),
+        # Pillar 4 : Memory, Knowledge Graph & Document Versions
+        Route("/api/memory", api_get_memory, methods=["GET"]),
+        Route("/api/memory", api_add_memory, methods=["POST"]),
+        Route("/api/memory/{memory_id}", api_delete_memory, methods=["DELETE"]),
+        Route("/api/graph", api_graph, methods=["GET"]),
+        Route("/api/graph/rebuild", api_graph_rebuild, methods=["POST"]),
+        Route("/api/versions", api_versions, methods=["GET"]),
+        # MCP Streamable HTTP endpoint (connectable from Open WebUI, Cherry Studio, Cursor, n8n…)
+        Mount("/mcp", app=_mcp_http_app),
         Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),
     ],
     lifespan=_lifespan,

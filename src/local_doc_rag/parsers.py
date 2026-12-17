@@ -635,14 +635,71 @@ def inspect_docx_section(path: Path, section_index: int | None = None) -> dict[s
 
 
 # ---------------------------------------------------------------------------
-# PDF (.pdf)
+# PDF (.pdf) + Optional local CPU ONNX OCR (RapidOCR)
 # ---------------------------------------------------------------------------
 
+_OCR_ENGINE: Any = None
+_OCR_INIT_FAILED = False
 
-def parse_pdf(path: Path) -> list[DocUnit]:
+
+def _get_ocr_engine() -> Any:
+    """Lazy-load RapidOCR ONNX engine (100% local CPU) if installed."""
+    global _OCR_ENGINE, _OCR_INIT_FAILED
+    if _OCR_INIT_FAILED:
+        return None
+    if _OCR_ENGINE is None:
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+
+            _OCR_ENGINE = RapidOCR()
+        except Exception:
+            _OCR_INIT_FAILED = True
+            return None
+    return _OCR_ENGINE
+
+
+def _ocr_pdf_page(page: Any) -> str:
+    """Run local RapidOCR on a PyMuPDF page rasterized at 150 DPI."""
+    engine = _get_ocr_engine()
+    if engine is None:
+        return ""
+    try:
+        pix = page.get_pixmap(dpi=150, alpha=False)
+        png_bytes = pix.tobytes("png")
+        result, _ = engine(png_bytes)
+        if not result:
+            return ""
+        lines: list[str] = []
+        for entry in result:
+            if not entry or len(entry) < 2:
+                continue
+            txt = str(entry[1] or "").strip()
+            score = float(entry[2]) if len(entry) >= 3 and entry[2] is not None else 1.0
+            if txt and score >= 0.45:
+                lines.append(txt)
+        return _clean_whitespace("\n".join(lines))
+    except Exception:
+        return ""
+
+
+def parse_pdf(
+    path: Path,
+    *,
+    enable_ocr: bool | None = None,
+    ocr_max_pages: int | None = None,
+) -> list[DocUnit]:
     abs_path = os.path.abspath(str(path))
     units: list[DocUnit] = []
+    if enable_ocr is None:
+        raw_ocr = os.getenv("ENABLE_PDF_OCR", "true").strip().lower()
+        enable_ocr = raw_ocr in {"1", "true", "yes", "on", "oui"}
+    if ocr_max_pages is None:
+        try:
+            ocr_max_pages = max(1, int(os.getenv("PDF_OCR_MAX_PAGES", "15")))
+        except ValueError:
+            ocr_max_pages = 15
 
+    ocr_pages_done = 0
     with _open_pdf(path) as doc:
         total_pages = len(doc)
         raw_meta = doc.metadata or {}
@@ -666,12 +723,19 @@ def parse_pdf(path: Path) -> list[DocUnit]:
         for page_num in range(1, total_pages + 1):
             page = doc[page_num - 1]
             text = _clean_whitespace(page.get_text("text"))
+            has_images = len(page.get_images()) > 0
+            ocr_used = False
+            if not text and has_images and enable_ocr and ocr_pages_done < ocr_max_pages:
+                text = _ocr_pdf_page(page)
+                if text:
+                    ocr_used = True
+                    ocr_pages_done += 1
             if not text:
                 continue
-            has_images = len(page.get_images()) > 0
             chunks = _chunk_text(text)
             for chunk_idx, chunk in enumerate(chunks, start=1):
                 suffix = f" (partie {chunk_idx}/{len(chunks)})" if len(chunks) > 1 else ""
+                ocr_tag = " [OCR]" if ocr_used else ""
                 units.append(
                     DocUnit(
                         unit_id=f"{abs_path}::page::{page_num}::{chunk_idx}",
@@ -679,7 +743,7 @@ def parse_pdf(path: Path) -> list[DocUnit]:
                         file_name=path.name,
                         doc_type="pdf",
                         unit_index=page_num,
-                        unit_label=f"Page {page_num}/{total_pages}{suffix}",
+                        unit_label=f"Page {page_num}/{total_pages}{suffix}{ocr_tag}",
                         text=chunk,
                         metadata={
                             **pdf_meta,
@@ -687,12 +751,12 @@ def parse_pdf(path: Path) -> list[DocUnit]:
                             "total_pages": total_pages,
                             "has_images": has_images,
                             "is_scanned": False,
+                            "ocr_used": ocr_used,
                             "char_count": len(text),
                         },
                     )
                 )
 
-        # Textless / scanned PDFs are intentionally ignored (hidden from index)
     return units
 
 
@@ -924,11 +988,24 @@ def _extract_spreadsheet_sheets(path: Path) -> tuple[list[dict[str, Any]], dict[
     if ext == ".xlsx":
         if openpyxl is None:
             raise RuntimeError("openpyxl est requis pour lire les fichiers .xlsx")
-        wb = openpyxl.load_workbook(_open_for_office(path), read_only=True, data_only=True)
+        raw_xlsx = Path(win_long_path(path)).read_bytes()
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(raw_xlsx), read_only=True, data_only=True)
+        except Exception:
+            # Contournement openpyxl 3.1.5 sur les classeurs contenant des Chartsheets sans relations
+            from openpyxl.reader.excel import ExcelReader
+
+            reader = ExcelReader(io.BytesIO(raw_xlsx), read_only=True, data_only=True)
+            reader.read_chartsheet = lambda *args, **kwargs: None  # type: ignore[method-assign]
+            reader.read()
+            wb = reader.wb
         try:
             core_meta.update(_extract_office_core_props(getattr(wb, "properties", None)))
             for s_idx, sheet_name in enumerate(wb.sheetnames, start=1):
                 ws = wb[sheet_name]
+                if not hasattr(ws, "iter_rows"):
+                    # Skip Excel Chartsheet tabs cleanly
+                    continue
                 raw_rows: list[list[str]] = []
                 total_seen = 0
                 for row in ws.iter_rows(values_only=True):
@@ -1007,14 +1084,25 @@ def _extract_spreadsheet_sheets(path: Path) -> tuple[list[dict[str, Any]], dict[
                 delimiter = ","
             elif sample.count("\t") > sample.count(";"):
                 delimiter = "\t"
-        reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+        # Normalize lone CR / CRLF and pass newline='' to avoid _csv.Error on unquoted fields
+        norm_text = text.replace("\r\n", "\n").replace("\r", "\n")
         raw_rows = []
         total_seen = 0
-        for row in reader:
-            total_seen += 1
-            raw_rows.append([_format_cell_value(v) for v in row[:MAX_SHEET_COLS]])
-            if len(raw_rows) >= MAX_SHEET_ROWS + 200:
-                break
+        try:
+            reader = csv.reader(io.StringIO(norm_text, newline=""), delimiter=delimiter)
+            for row in reader:
+                total_seen += 1
+                raw_rows.append([_format_cell_value(v) for v in row[:MAX_SHEET_COLS]])
+                if len(raw_rows) >= MAX_SHEET_ROWS + 200:
+                    break
+        except csv.Error:
+            raw_rows = []
+            total_seen = 0
+            for line in norm_text.splitlines():
+                total_seen += 1
+                raw_rows.append([_format_cell_value(v) for v in line.split(delimiter)[:MAX_SHEET_COLS]])
+                if len(raw_rows) >= MAX_SHEET_ROWS + 200:
+                    break
         rows = _normalize_sheet_rows(raw_rows)
         if rows:
             sheets.append(

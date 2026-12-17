@@ -14,14 +14,22 @@ import json
 import logging
 import os
 import re
+import tempfile
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .config import Settings, load_settings
+from .parsers import DOC_EXTENSIONS, parse_file
 
 logger = logging.getLogger(__name__)
+
+# Extensions de pieces jointes dont le texte est extrait automatiquement lors de la synchro Outlook
+EXTRACTABLE_ATT_EXTENSIONS: set[str] = set(DOC_EXTENSIONS) | {".txt", ".md"}
+MAX_ATT_SIZE_BYTES = 12 * 1024 * 1024
+MAX_CHARS_PER_ATT = 6000
+MAX_TOTAL_ATT_CHARS = 15000
 
 # Dossiers exclus par defaut (corbeille, spam et dossiers systeme Outlook non-mails)
 DEFAULT_EXCLUDED_FOLDERS: set[str] = {
@@ -277,6 +285,66 @@ def _prune_deleted_for_mailbox(
     return pruned
 
 
+def _extract_attachment_texts(item: Any, *, extract_content: bool) -> tuple[list[str], list[dict[str, Any]]]:
+    """List attachment filenames and optionally extract searchable text from supported docs."""
+    names: list[str] = []
+    extracted: list[dict[str, Any]] = []
+    try:
+        att_col = item.Attachments
+        att_count = att_col.Count
+    except Exception:
+        return names, extracted
+
+    if att_count == 0:
+        return names, extracted
+
+    total_chars = 0
+    tmp_ctx = tempfile.TemporaryDirectory(prefix="rag_outlook_att_") if extract_content else None
+    try:
+        tmp_dir = Path(tmp_ctx.name) if tmp_ctx is not None else None
+        for a_idx in range(1, att_count + 1):
+            try:
+                att = att_col.Item(a_idx)
+                att_name = str(getattr(att, "FileName", "") or "").strip()
+                if not att_name:
+                    continue
+                names.append(att_name)
+
+                if not extract_content or tmp_dir is None or total_chars >= MAX_TOTAL_ATT_CHARS:
+                    continue
+                ext = Path(att_name).suffix.lower()
+                if ext not in EXTRACTABLE_ATT_EXTENSIONS:
+                    continue
+                att_size = int(getattr(att, "Size", 0) or 0)
+                if att_size <= 0 or att_size > MAX_ATT_SIZE_BYTES:
+                    continue
+
+                safe_att_name = f"{a_idx}_{_safe_slug(Path(att_name).stem, max_len=40)}{ext}"
+                tmp_path = tmp_dir / safe_att_name
+                att.SaveAsFile(str(tmp_path))
+
+                if ext in {".txt", ".md"}:
+                    text = tmp_path.read_text(encoding="utf-8", errors="replace").strip()
+                else:
+                    units = parse_file(tmp_path, force_mail=False)
+                    text = "\n\n".join(u.text for u in units if u.text).strip()
+                if not text:
+                    continue
+
+                budget = min(MAX_CHARS_PER_ATT, MAX_TOTAL_ATT_CHARS - total_chars)
+                snippet = text[:budget].strip()
+                if snippet:
+                    total_chars += len(snippet)
+                    extracted.append({"file_name": att_name, "chars": len(snippet), "text": snippet})
+            except Exception as exc:
+                logger.debug("Extraction PJ Outlook ignoree (%d): %s", a_idx, exc)
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
+
+    return names, extracted
+
+
 def sync_outlook_to_dir(
     settings: Settings | None = None,
     target_dir: Path | None = None,
@@ -285,6 +353,7 @@ def sync_outlook_to_dir(
     since_date: str | None = None,
     force: bool = False,
     prune_deleted: bool = True,
+    extract_attachments: bool | None = None,
 ) -> dict[str, Any]:
     """Exporte en lecture seule les mails d'Outlook Classique vers MAILS_DIRS/outlook/.
 
@@ -307,6 +376,7 @@ def sync_outlook_to_dir(
         ) from exc
 
     cfg = settings or load_settings()
+    do_extract_att = cfg.outlook_extract_attachments if extract_attachments is None else bool(extract_attachments)
     if target_dir is None:
         if not cfg.mails_dirs:
             raise ValueError("Aucun MAILS_DIRS configure dans .env.")
@@ -415,24 +485,21 @@ def sync_outlook_to_dir(
                         cc_str = str(getattr(item, "CC", "") or "").strip()
                         body = str(getattr(item, "Body", "") or "").strip()
 
-                        attachments: list[str] = []
-                        try:
-                            att_col = item.Attachments
-                            for a_idx in range(1, att_col.Count + 1):
-                                att_name = str(getattr(att_col.Item(a_idx), "FileName", "") or "").strip()
-                                if att_name:
-                                    attachments.append(att_name)
-                        except Exception:
-                            pass
+                        attachments, att_extracted = _extract_attachment_texts(
+                            item, extract_content=do_extract_att
+                        )
 
-                        # Ajouter la mention des pieces jointes dans le corps pour le RAG
+                        # Ajouter la mention et le contenu extrait des pieces jointes dans le corps pour le RAG
                         full_body = body
                         if attachments:
-                            full_body = (
-                                f"{body}\n\n[Pièces jointes : {', '.join(attachments)}]"
-                                if body
-                                else f"[Pièces jointes : {', '.join(attachments)}]"
-                            )
+                            att_header = f"[Pièces jointes : {', '.join(attachments)}]"
+                            full_body = f"{body}\n\n{att_header}" if body else att_header
+                        if att_extracted:
+                            blocks = [
+                                f"--- Contenu pièce jointe : {a['file_name']} ---\n{a['text']}"
+                                for a in att_extracted
+                            ]
+                            full_body = f"{full_body}\n\n" + "\n\n".join(blocks)
 
                         id_hash = hashlib.sha1(entry_id.encode("utf-8")).hexdigest()[:10]
                         subj_slug = _safe_slug(subject, max_len=42)
@@ -449,6 +516,7 @@ def sync_outlook_to_dir(
                             "cc": cc_str,
                             "receivedDateTime": iso_date,
                             "attachments": attachments,
+                            "attachments_extracted": [a["file_name"] for a in att_extracted],
                             "body": full_body,
                         }
                         fpath.write_text(
