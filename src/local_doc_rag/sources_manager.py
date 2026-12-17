@@ -353,81 +353,149 @@ def delete_manual_file(settings: Settings, file_path: str) -> dict[str, Any]:
     return {"status": "deleted", "file_path": str(target)}
 
 
-def pick_folder_native() -> str | None:
-    """Open a modern native OS folder picker (topmost, Explorer/IFileOpenDialog on Windows)."""
-    import base64
+def _pick_folder_windows_explorer() -> str | None:
+    """Open the modern Windows 10/11 File Explorer folder picker (IFileOpenDialog + FOS_PICKFOLDERS).
 
-    # 1. Preferred: native tkinter.filedialog.askdirectory in an isolated subprocess
-    #    (uses modern Windows IFileOpenDialog with Quick Access/OneDrive and stays strictly topmost)
+    Runs in a dedicated COM STA thread so COINIT_APARTMENTTHREADED always succeeds,
+    and attaches to GetForegroundWindow() so Explorer opens directly on top of the browser.
+    """
+    import ctypes
+    from ctypes import wintypes
+    import threading
+    import uuid
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [
+            ("Data1", wintypes.DWORD),
+            ("Data2", wintypes.WORD),
+            ("Data3", wintypes.WORD),
+            ("Data4", ctypes.c_ubyte * 8),
+        ]
+
+        def __init__(self, guid_str: str) -> None:
+            u = uuid.UUID(guid_str)
+            super().__init__(
+                u.time_low,
+                u.time_mid,
+                u.time_hi_version,
+                (ctypes.c_ubyte * 8)(*u.bytes[8:]),
+            )
+
+    clsid_file_open = _GUID("{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}")
+    iid_file_open = _GUID("{D57C7288-D4AD-4768-BE02-9D969532D960}")
+    clsctx_inproc_server = 0x1
+    coinit_apartmentthreaded = 0x2
+    fos_pickfolders = 0x00000020
+    fos_forcefilesystem = 0x00000040
+    fos_pathmustexist = 0x00000800
+    sigdn_filesyspath = 0x80058000
+
+    result_box: dict[str, Any] = {"path": None, "error": None}
+
+    def _sta_worker() -> None:
+        ole32 = ctypes.WinDLL("ole32")
+        user32 = ctypes.WinDLL("user32")
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+
+        hr_init = ole32.CoInitializeEx(None, coinit_apartmentthreaded)
+        need_uninit = hr_init in (0, 1)  # S_OK or S_FALSE
+        dlg_ptr = ctypes.c_void_p()
+        item_ptr = ctypes.c_void_p()
+        try:
+            hr = ole32.CoCreateInstance(
+                ctypes.byref(clsid_file_open),
+                None,
+                clsctx_inproc_server,
+                ctypes.byref(iid_file_open),
+                ctypes.byref(dlg_ptr),
+            )
+            if hr != 0 or not dlg_ptr.value:
+                result_box["error"] = f"CoCreateInstance failed (hr={hr:#x})"
+                return
+
+            vt = ctypes.cast(
+                ctypes.cast(dlg_ptr, ctypes.POINTER(ctypes.c_void_p))[0],
+                ctypes.POINTER(ctypes.c_void_p),
+            )
+            fn_release = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)(vt[2])
+            fn_show = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.HWND)(vt[3])
+            fn_set_options = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.DWORD)(vt[9])
+            fn_get_options = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD))(vt[10])
+            fn_set_title = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.LPCWSTR)(vt[17])
+            fn_set_ok_label = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.LPCWSTR)(vt[18])
+            fn_get_result = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(vt[20])
+
+            try:
+                opts = wintypes.DWORD()
+                if fn_get_options(dlg_ptr, ctypes.byref(opts)) == 0:
+                    fn_set_options(
+                        dlg_ptr,
+                        opts.value | fos_pickfolders | fos_forcefilesystem | fos_pathmustexist,
+                    )
+                fn_set_title(dlg_ptr, "Sélectionner un dossier à ajouter au RAG local")
+                fn_set_ok_label(dlg_ptr, "Sélectionner ce dossier")
+
+                owner_hwnd = user32.GetForegroundWindow()
+                hr_show = fn_show(dlg_ptr, owner_hwnd)
+                if hr_show != 0:
+                    # User cancelled (ERROR_CANCELLED = 0x800704C7) or closed dialog
+                    return
+
+                if fn_get_result(dlg_ptr, ctypes.byref(item_ptr)) == 0 and item_ptr.value:
+                    item_vt = ctypes.cast(
+                        ctypes.cast(item_ptr, ctypes.POINTER(ctypes.c_void_p))[0],
+                        ctypes.POINTER(ctypes.c_void_p),
+                    )
+                    item_release = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)(item_vt[2])
+                    item_get_name = ctypes.WINFUNCTYPE(
+                        ctypes.c_long,
+                        ctypes.c_void_p,
+                        ctypes.c_uint32,
+                        ctypes.POINTER(ctypes.c_void_p),
+                    )(item_vt[5])
+                    try:
+                        name_ptr = ctypes.c_void_p()
+                        if item_get_name(item_ptr, sigdn_filesyspath, ctypes.byref(name_ptr)) == 0 and name_ptr.value:
+                            try:
+                                result_box["path"] = ctypes.wstring_at(name_ptr.value)
+                            finally:
+                                ole32.CoTaskMemFree(name_ptr)
+                    finally:
+                        item_release(item_ptr)
+            finally:
+                fn_release(dlg_ptr)
+        except Exception as exc:
+            result_box["error"] = str(exc)
+        finally:
+            if need_uninit:
+                ole32.CoUninitialize()
+
+    t = threading.Thread(target=_sta_worker, name="win-folder-picker", daemon=True)
+    t.start()
+    t.join(timeout=180.0)
+    if result_box["error"]:
+        raise RuntimeError(result_box["error"])
+    chosen = (result_box["path"] or "").strip()
+    return chosen or None
+
+
+def pick_folder_native() -> str | None:
+    """Open the native File Explorer folder picker (Windows 11 IFileOpenDialog, or tkinter on Linux/macOS)."""
+    if sys.platform == "win32":
+        return _pick_folder_windows_explorer()
+
+    # Non-Windows fallback via isolated tkinter subprocess
     tk_code = (
         "import sys, tkinter as tk\n"
         "from tkinter import filedialog\n"
-        "root = tk.Tk()\n"
-        "root.withdraw()\n"
-        "try:\n"
-        "    root.wm_attributes('-topmost', True)\n"
-        "    root.lift()\n"
-        "    root.focus_force()\n"
-        "except Exception:\n"
-        "    pass\n"
-        "chosen = filedialog.askdirectory(\n"
-        "    parent=root,\n"
-        "    title='Sélectionner un dossier à ajouter au RAG local',\n"
-        "    mustexist=True,\n"
-        ")\n"
+        "root = tk.Tk(); root.withdraw()\n"
+        "chosen = filedialog.askdirectory(parent=root, title='Sélectionner un dossier', mustexist=True)\n"
         "root.destroy()\n"
-        "if chosen:\n"
-        "    sys.stdout.buffer.write(chosen.encode('utf-8'))\n"
+        "if chosen: sys.stdout.buffer.write(chosen.encode('utf-8'))\n"
     )
-    py_exe = sys.executable
-    # Under pythonw.exe, prefer sibling python.exe so stdout pipe is reliably captured
-    if sys.platform == "win32" and Path(py_exe).name.lower() == "pythonw.exe":
-        sibling = Path(py_exe).with_name("python.exe")
-        if sibling.exists():
-            py_exe = str(sibling)
-
-    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    try:
-        proc = subprocess.run(
-            [py_exe, "-c", tk_code],
-            capture_output=True,
-            creationflags=flags,
-            timeout=180,
-        )
-        if proc.returncode == 0:
-            chosen = proc.stdout.decode("utf-8", errors="replace").strip()
-            if chosen:
-                return str(Path(chosen))
-            return None
-    except Exception:
-        pass
-
-    # 2. Windows PowerShell fallback (-EncodedCommand UTF-16LE avoids any quoting/accent bug)
-    if sys.platform != "win32":
-        return None
-    ps_script = (
-        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
-        "Add-Type -AssemblyName System.Windows.Forms\n"
-        "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog\n"
-        "$dlg.Description = 'Selectionner un dossier a ajouter au RAG local'\n"
-        "$dlg.ShowNewFolderButton = $false\n"
-        "$owner = New-Object System.Windows.Forms.Form\n"
-        "$owner.TopMost = $true\n"
-        "$owner.StartPosition = 'CenterScreen'\n"
-        "$owner.Opacity = 0\n"
-        "$owner.ShowInTaskbar = $false\n"
-        "$owner.Show()\n"
-        "$owner.Activate()\n"
-        "$res = $dlg.ShowDialog($owner)\n"
-        "$owner.Close()\n"
-        "if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }\n"
-    )
-    enc = base64.b64encode(ps_script.encode("utf-16le")).decode("ascii")
-    proc = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-STA", "-EncodedCommand", enc],
-        capture_output=True,
-        creationflags=flags,
-        timeout=180,
-    )
-    chosen = proc.stdout.decode("utf-8", errors="replace").strip()
-    return chosen or None
+    proc = subprocess.run([sys.executable, "-c", tk_code], capture_output=True, timeout=180)
+    if proc.returncode == 0:
+        chosen = proc.stdout.decode("utf-8", errors="replace").strip()
+        return str(Path(chosen)) if chosen else None
+    return None
