@@ -19,12 +19,17 @@ from starlette.testclient import TestClient
 
 from local_doc_rag.briefings import build_daily_briefing
 from local_doc_rag.config import Settings
+from local_doc_rag.docx_builder import build_docx
+from local_doc_rag.intent_router import analyze_query_intent
 from local_doc_rag.knowledge_graph import (
+    build_outdated_versions_map,
     find_document_versions,
     get_graph_overview,
+    get_graph_visual_data,
     query_knowledge_graph,
     rebuild_knowledge_graph,
 )
+from local_doc_rag.sync_engine import read_sync_status, run_sync_pipeline
 from local_doc_rag.mcp_server import mcp
 from local_doc_rag.memory import forget_memory, format_memory_context, recall_memories, remember_fact
 from local_doc_rag.outlook_sync import _prune_deleted_for_mailbox
@@ -272,22 +277,88 @@ def run_smoke_test() -> None:
         assert g_q["matches"] and g_q["neighbors"], g_q
         ver = find_document_versions(settings, project="ProjetAlpha")
         assert ver["groups_found"] >= 1, ver
+        vmap = build_outdated_versions_map(settings)
+        assert len(vmap) >= 1, vmap
+        g_vis = get_graph_visual_data(settings, entity="ProjetAlpha")
+        assert g_vis["nodes"] and g_vis["edges"], g_vis
 
-        # 9. Proactive Briefing & Slash Skills Engine
+        # 8b. Silent Python Sync Engine (quick mode)
+        sync_res = run_sync_pipeline(settings=settings, mode="quick", store=store)
+        assert sync_res["status"] == "ok" and sync_res["index_sync"] is not None, sync_res
+        st_json = read_sync_status(settings)
+        assert st_json["running"] is False and st_json["last_success"] is not None, st_json
+
+        # 9. Proactive Briefing & Slash Skills Engine (including /visuel & /slides)
         brief = build_daily_briefing(settings, days_back=2, days_ahead=7, save=True)
         assert brief["action_mails_count"] >= 1 and "Relance devis" in brief["markdown"], brief
         skills = list_all_skills(settings)
         assert any(s["command"] == "/brief" for s in skills)
+        assert any(s["command"] == "/visuel" for s in skills)
+        assert any(s["command"] == "/slides" for s in skills)
         sl_ver = resolve_slash_command(settings, "/versions", project="ProjetAlpha")
         assert sl_ver is not None and "Versions multiples" in (sl_ver.get("direct_markdown") or "")
+        sl_vis = resolve_slash_command(settings, "/visuel pH lots", project="ProjetAlpha")
+        assert sl_vis is not None and (sl_vis.get("meta") or {}).get("force_visual") is True
+        sl_sld = resolve_slash_command(settings, "/slides point Alpha", project="ProjetAlpha")
+        assert sl_sld is not None and sl_sld.get("enable_slides_action") is True
+        sl_doc = resolve_slash_command(settings, "/docx compte-rendu Alpha", project="ProjetAlpha")
+        assert sl_doc is not None and sl_doc.get("enable_docx_action") is True
 
-        # 10. Verify all 20 MCP server tools
+        # 9b. Charte-faithful Word .docx generator
+        docx_res = build_docx(
+            tmp_path / "outputs",
+            title="Compte-rendu Projet Alpha",
+            subtitle="COPIL Q1 2026",
+            project="ProjetAlpha",
+            summary="Validation du budget 95 kEUR et decalage pilote Lyon.",
+            sections=[
+                {"type": "heading", "level": 1, "text": "1. Indicateurs clés"},
+                {"type": "kpis", "items": [{"label": "Budget", "value": "95 k€", "detail": "Validé"}]},
+                {"type": "paragraph", "text": "Le pilote **Lyon** démarre en Q2."},
+                {"type": "bullets", "items": ["**Action 1** : valider le planning", "Action 2 : former l'équipe"]},
+                {"type": "table", "headers": ["Poste", "Statut"], "rows": [["Intégration", "En cours"]]},
+                {"type": "callout", "title": "Vigilance", "text": "Suivre le délai fournisseur.", "tone": "accent"},
+            ],
+            output_filename="CR_Alpha.docx",
+        )
+        assert docx_res["valid"] is True and Path(docx_res["output_path"]).exists(), docx_res
+
+        # 9c. Natural-language Intent Router (zero button clicks required)
+        it_pptx = analyze_query_intent(
+            "Fais-moi un PowerPoint sur mes derniers mails MAICAL",
+            known_projects=["MAICAL", "JUBILO", "ProjetAlpha"],
+        )
+        assert it_pptx.use_rag and it_pptx.rag_mode == "forced" and it_pptx.detected_project == "MAICAL" and it_pptx.want_pptx, it_pptx
+
+        it_docx = analyze_query_intent("Rédige un compte-rendu Word sur nos documents de protocole")
+        assert it_docx.use_rag and it_docx.rag_mode == "forced" and it_docx.want_docx, it_docx
+
+        it_chart = analyze_query_intent("Fais un graphique des mesures Excel")
+        assert it_chart.use_rag and it_chart.doc_types == ["excel"] and it_chart.want_visual, it_chart
+
+        it_mail = analyze_query_intent("Résume mes derniers mails reçus cette semaine")
+        assert it_mail.use_rag and it_mail.doc_types == ["mail"], it_mail
+
+        it_draft = analyze_query_intent("Rédige un mail de relance pour le devis LABEO")
+        assert it_draft.use_rag and it_draft.want_draft, it_draft
+
+        it_cal = analyze_query_intent("Quelles sont mes réunions cette semaine ?")
+        assert it_cal.use_rag and it_cal.want_calendar, it_cal
+
+        it_zot = analyze_query_intent("Que dit la littérature scientifique Zotero sur Hanseniaspora ?")
+        assert it_zot.want_zotero, it_zot
+
+        it_gen = analyze_query_intent("Explique-moi le principe de la photosynthèse avec un schéma")
+        assert it_gen.rag_mode == "skip" and it_gen.want_visual, it_gen
+
+        # 10. Verify all 21 MCP server tools
         tools_res = mcp.list_tools()
         tools = asyncio.run(tools_res) if inspect.isawaitable(tools_res) else tools_res
         tool_names = sorted(t.name for t in tools)
         print("MCP TOOLS:", tool_names)
         assert tool_names == [
             "audit_corpus",
+            "build_docx",
             "build_pptx",
             "create_outlook_draft",
             "extract_text_outline",
@@ -316,9 +387,22 @@ def run_smoke_test() -> None:
             r_models = client.get("/v1/models")
             assert r_models.status_code == 200 and any(m["id"] == "personal-rag" for m in r_models.json()["data"])
             r_skills = client.get("/api/skills")
-            assert r_skills.status_code == 200 and len(r_skills.json()["skills"]) >= 7
+            assert r_skills.status_code == 200 and len(r_skills.json()["skills"]) >= 10
             r_auto = client.get("/api/automation")
             assert r_auto.status_code == 200 and "watcher_enabled" in r_auto.json()
+            r_manifest = client.get("/manifest.json")
+            assert r_manifest.status_code == 200 and r_manifest.json()["short_name"] == "Personal-RAG"
+            r_prov = client.get("/api/providers")
+            assert r_prov.status_code == 200 and any(p["id"] == "gemini_api" for p in r_prov.json()["providers"])
+            r_sync_st = client.get("/api/sync/status")
+            assert r_sync_st.status_code == 200 and "running" in r_sync_st.json()
+            r_gvis = client.get("/api/graph/visual")
+            assert r_gvis.status_code == 200 and "nodes" in r_gvis.json()
+            r_att = client.post(
+                "/api/chat/attach",
+                files={"files": ("note_test.txt", b"Resultats fermentation pH 3.45", "text/plain")},
+            )
+            assert r_att.status_code == 200 and r_att.json()["attachments"][0]["kind"] == "document"
 
         print("ALL SMOKE TESTS PASSED!")
 

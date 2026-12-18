@@ -6,6 +6,9 @@
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.1.0",
+    "chart.js": "^4.6.3",
+    "katex": "^0.19.1",
+    "mermaid": "^13.0.0",
     "tailwindcss": "^4.1.0"
   }
 }

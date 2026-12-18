@@ -293,9 +293,8 @@ class LocalDocStore:
         cmd = [str(qexe)]
         if qcfg.exists():
             cmd.extend(["--config-path", str(qcfg)])
-        flags = 0
-        if sys.platform == "win32":
-            flags = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS
+        from .win_process import hidden_subprocess_kwargs
+
         try:
             subprocess.Popen(
                 cmd,
@@ -303,7 +302,7 @@ class LocalDocStore:
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                creationflags=flags,
+                **hidden_subprocess_kwargs(detached=True),
             )
             for _ in range(25):
                 if self._is_qdrant_server_ready(url):

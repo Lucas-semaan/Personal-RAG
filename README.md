@@ -28,15 +28,21 @@ Utilisable à la fois via son **interface web locale multi-fournisseurs** (`http
   - **API OpenAI-compatible** : `http://127.0.0.1:8765/v1` (modèles `personal-rag` et `personal-rag-search`, streaming SSE inclus)
   - **Webhook local** : `POST http://127.0.0.1:8765/api/webhook/trigger` (actions `sync`, `outlook_sync`, `briefing`, `search`, `graph_rebuild`, protégeable par `WEBHOOK_SECRET`).
 
-### 3. Proactivité, Automations & Skills (`/commands`)
-- **Veille temps réel (`watchdog`) & synchro Outlook périodique** : configurables dans l'onglet *⚡ Hub Connecté → Automations*, pour réindexer automatiquement dès qu'un document arrive ou est modifié.
+### 3. Proactivité, Automations Silencieuses & Skills (`/commands`)
+- **Moteur de synchro 100 % Python silencieux (`sync_engine.py`, 0 popup CMD/PowerShell)** : remplace l'exécution PowerShell pour le miroir SharePoint (`robocopy` masqué), l'export Outlook, l'indexation Qdrant et la reconstruction du graphe (`pythonw.exe -m local_doc_rag.sync_engine --mode full`). Migration 1-clic de la tâche planifiée Windows depuis *Paramètres → Automations*.
+- **Veille temps réel (`watchdog`) & synchro périodique en arrière-plan** : pilule d'avancement discrète dans la barre latérale sans jamais bloquer le chat.
 - **Briefings quotidiens proactifs** : agrège mails reçus, détection heuristique d'actions/échéances, réunions Outlook à venir et actions en mémoire (`data/briefings/YYYY-MM-DD.json`).
-- **Skills / Slash Workflows en 1 clic dans le chat** : `/brief`, `/prep`, `/brouillon`, `/zotero`, `/graphe`, `/versions`, `/memoire`.
+- **Skills / Slash Workflows avec auto-complétion (`/`)** : `/brief`, `/prep`, `/brouillon` (bouton 1-clic Outlook), `/zotero`, `/graphe`, `/versions`, `/memoire`, `/visuel` (graphiques & schémas), `/slides` (génération `.pptx` 1-clic).
 
-### 4. Mémoire agentique, Graphe d'entités (LightRAG) & Versions
-- **Mémoire agentique persistante** (`data/agent_memory.json`) : préférences, décisions projets, interlocuteurs et actions à suivre, injectés automatiquement dans le contexte des réponses.
-- **Graphe d'entités LightRAG en SQLite** (`data/knowledge_graph.db`, 0 Docker) : relie **Projets ↔ Personnes ↔ Organisations ↔ Documents/Mails ↔ Pièces jointes** pour des requêtes transversales en < 20 ms.
-- **Détecteur de versions multiples / doublons** : regroupe automatiquement les versions successives d'un document et met en avant la plus récente.
+### 4. Expérience Produit Fini : Sélecteur Gemini 1-clic, Sorties Graphiques & Canvas
+- **Sélecteur de modèles Gemini / IA en 1 clic dans le chat** : basculez instantanément entre **Antigravity CLI** (Gemini 4 Carbon / Neon / Neon High), **Google Gemini API directe** (streaming natif + Thinking + Vision), **Gemini CLI**, **Claude CLI / API**, **OpenAI / Mistral / OpenRouter** et **Ollama local**.
+- **Sorties graphiques 100 % hors-ligne façon Gemini** (`static/vendor/`) :
+  - **Graphiques interactifs Chart.js** (` ```chart `) avec export PNG et copie CSV/Excel.
+  - **Diagrammes vectoriels Mermaid** (` ```mermaid ` : flowcharts, Gantt, frises, mindmaps) avec export SVG.
+  - **Formules mathématiques KaTeX** (`$...$` / `$$...$$`).
+  - **Canvas latéral split-screen** pour agrandir graphiques, schémas et Artifacts HTML/SVG sandboxés.
+- **Graphe de connaissances interactif (LightRAG SQLite)** : visualisation force-directed cliquable des Projets ↔ Personnes ↔ Organisations ↔ Documents + alertes automatiques lorsqu'une version plus récente d'une source existe.
+- **Mode Fenêtre Desktop native** : `Lancer_RAG_Local.vbs` lance l'app en fenêtre autonome (`Edge/Chrome --app`) + icône System Tray Windows optionnelle (`pystray`).
 
 ---
 

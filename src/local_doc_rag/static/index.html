@@ -5,616 +5,763 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Personal-RAG · Hub Local</title>
   <link rel="icon" type="image/png" href="/static/favicon.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Abel&family=Roboto:wght@400;500;700&display=swap" />
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="/static/tailwind.css" />
 </head>
-<body class="h-full overflow-hidden bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 selection:bg-emerald-500/25">
-  <div class="flex h-screen w-screen overflow-hidden relative">
+<body class="h-full overflow-hidden bg-[#f6f8f9] text-[#2a2a2a] dark:bg-obsidian-950 dark:text-zinc-100 selection:bg-[#628d17]/30">
+  <div id="appRoot" class="flex h-screen w-screen overflow-hidden relative">
+
+    <!-- Global Drag & Drop Overlay -->
+    <div id="globalDropOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-zinc-950/70 backdrop-blur-xs pointer-events-none">
+      <div class="rounded-3xl border-2 border-dashed border-emerald-400 bg-zinc-900/95 px-10 py-8 text-center shadow-2xl space-y-2">
+        <div class="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400">
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m12-7-5-5-5 5m5-5v12"/></svg>
+        </div>
+        <div class="text-base font-semibold text-white">Déposez vos fichiers dans la discussion</div>
+        <div class="text-xs text-zinc-400">PDF, DOCX, PPTX, Excel, CSV, TXT ou Images (analyse immédiate ou ajout au RAG)</div>
+      </div>
+    </div>
 
     <!-- Mobile sidebar backdrop -->
     <div id="sidebarBackdrop" class="fixed inset-0 z-30 bg-black/50 backdrop-blur-xs hidden lg:hidden"></div>
 
     <!-- Sidebar -->
-    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 flex w-72 shrink-0 flex-col border-r border-zinc-200/80 dark:border-zinc-800/90 bg-white dark:bg-zinc-900/95 p-3 gap-3 transition-all duration-200 -translate-x-full lg:translate-x-0">
-      <!-- New Chat -->
-      <div class="flex items-center gap-2">
-        <button id="btnNewChat" class="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-3.5 py-2.5 text-sm font-medium shadow-xs transition cursor-pointer">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path stroke-linecap="round" d="M12 5v14M5 12h14"/>
-          </svg>
-          Nouvelle discussion
-        </button>
-        <button id="btnCloseSidebarMobile" class="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Fermer">
-          ✕
-        </button>
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 flex w-72 shrink-0 flex-col border-r border-zinc-200/80 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 p-3 gap-2.5 transition-all duration-200 -translate-x-full lg:translate-x-0">
+      <!-- Brand Header -->
+      <div class="flex items-center justify-between px-1 pt-0.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <img src="/static/favicon.png" alt="Logo Personal-RAG" class="h-7 w-7 rounded-lg shadow-2xs ring-1 ring-[#628d17]/35 shrink-0" />
+          <div class="min-w-0">
+            <div class="font-display font-bold text-base tracking-wide text-[#2a2a2a] dark:text-[#eaf066] truncate">Personal-RAG</div>
+            <div id="engineStatus" class="flex items-center gap-1.5 text-[10.5px] font-medium text-zinc-500 dark:text-zinc-400">
+              <span class="h-1.5 w-1.5 rounded-full bg-[#ee8c00] animate-pulse"></span><span>Initialisation…</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button id="btnCmdPalette" type="button" class="inline-flex h-7 px-2 items-center gap-1 rounded-lg border border-zinc-200 dark:border-obsidian-800 bg-[#f6f8f9] dark:bg-obsidian-950 text-[10.5px] font-mono text-zinc-500 hover:text-[#628d17] dark:hover:text-[#eaf066] transition cursor-pointer" title="Palette de commandes (Ctrl+K)">
+            Ctrl+K
+          </button>
+          <button id="btnCloseSidebarMobile" type="button" class="lg:hidden inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-obsidian-800 cursor-pointer" title="Fermer">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
       </div>
+
+      <!-- New Chat -->
+      <button id="btnNewChat" type="button" class="w-full inline-flex items-center justify-between gap-2 rounded-xl bg-[#628d17] hover:bg-[#537813] text-white px-3.5 py-2.5 text-xs font-semibold shadow-xs transition cursor-pointer">
+        <span class="inline-flex items-center gap-2">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+          Nouvelle discussion
+        </span>
+        <span class="text-[10px] opacity-80 font-mono">Ctrl+N</span>
+      </button>
+
+      <!-- Primary Workspace Navigation -->
+      <nav id="mainNav" class="grid grid-cols-2 gap-1 pt-0.5 text-[11.5px]">
+        <button type="button" data-view="chat" class="nav-btn nav-item-active flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition cursor-pointer">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span class="truncate">Chat IA</span>
+        </button>
+        <button type="button" data-view="briefing" class="nav-btn flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+          <span class="truncate">Briefing</span>
+        </button>
+        <button type="button" data-view="graph" class="nav-btn flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M10.7 7.2 6.3 15.8M13.3 7.2l4.4 8.6M7.5 18h9"/></svg>
+          <span class="truncate">Graphe</span>
+        </button>
+        <button type="button" data-view="sources" class="nav-btn flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+          <span class="truncate">Sources</span>
+        </button>
+        <button type="button" data-view="zotero" class="nav-btn flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          <span class="truncate">Zotero</span>
+        </button>
+        <button type="button" data-view="memory" class="nav-btn flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition cursor-pointer">
+          <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2Z"/></svg>
+          <span class="truncate">Mémoire</span>
+        </button>
+      </nav>
 
       <!-- History Search -->
-      <div class="relative">
-        <input id="historySearch" type="search" placeholder="Filtrer l'historique…" class="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 outline-none focus:border-emerald-600 transition" />
+      <div class="relative pt-1">
+        <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-3 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="historySearch" type="search" placeholder="Rechercher une discussion…" class="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 pl-8 pr-2.5 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 placeholder:text-zinc-400 outline-none focus:border-emerald-600 transition" />
       </div>
 
-      <div class="px-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
-        Discussions récentes
-      </div>
-      <div id="historyList" class="flex-1 overflow-y-auto flex flex-col gap-1 pr-0.5 min-h-0"></div>
+      <!-- Conversations List (grouped by date) -->
+      <div id="historyList" class="flex-1 overflow-y-auto flex flex-col gap-0.5 pr-0.5 min-h-0"></div>
 
-      <!-- Corpus & Indexation Card -->
-      <div class="rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-950/60 p-3 flex flex-col gap-2.5">
-        <div class="flex items-center justify-between text-xs font-semibold">
-          <span class="text-zinc-800 dark:text-zinc-200">Base locale Qdrant</span>
-          <span id="engineStatus" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-            <span class="h-2 w-2 rounded-full bg-amber-400"></span>Chargement…
+      <!-- Live Background Sync Pill (hidden when idle, non-blocking) -->
+      <div id="bgSyncBanner" class="hidden rounded-xl border border-[#ee8c00]/40 bg-[#ee8c00]/10 p-2.5 space-y-1.5 cursor-pointer">
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="inline-flex items-center gap-1.5 font-semibold text-[#b46800] dark:text-[#eaf066] truncate">
+            <span class="h-2 w-2 rounded-full bg-[#ee8c00] animate-ping"></span>
+            <span id="bgSyncMessage" class="truncate">Synchro silencieuse…</span>
           </span>
+          <span id="bgSyncPct" class="font-mono text-[10.5px] text-[#ee8c00] shrink-0">0%</span>
+        </div>
+        <div class="h-1.5 w-full rounded-full bg-zinc-950/20 dark:bg-obsidian-950 overflow-hidden">
+          <div id="bgSyncBar" class="h-full bg-linear-to-r from-[#628d17] via-[#eaf066] to-[#ee8c00] transition-all duration-300" style="width: 10%"></div>
+        </div>
+      </div>
+
+      <!-- Compact Corpus Status Card -->
+      <div class="rounded-2xl border border-zinc-200/80 dark:border-obsidian-800 bg-[#f6f8f9] dark:bg-obsidian-950/80 p-2.5 flex flex-col gap-2">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="font-semibold text-[#2a2a2a] dark:text-zinc-200">Base locale Qdrant</span>
+          <span id="metaTotal" class="text-zinc-500 dark:text-zinc-400 font-mono">-</span>
         </div>
 
-        <div class="grid grid-cols-2 gap-1.5 text-xs">
-          <div class="flex items-center justify-between rounded-lg border border-zinc-200/70 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1.5">
-            <span class="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400"><span class="h-2 w-2 rounded-full bg-amber-500"></span>PPTX</span>
-            <strong id="cntPptx" class="font-semibold text-zinc-900 dark:text-zinc-100">-</strong>
+        <div class="grid grid-cols-3 gap-1 text-[10.5px]">
+          <div class="flex items-center justify-between rounded-lg border border-zinc-200/60 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 px-2 py-1">
+            <span class="text-[#ee8c00] font-medium">PPTX</span>
+            <strong id="cntPptx" class="text-[#2a2a2a] dark:text-zinc-100">-</strong>
           </div>
-          <div class="flex items-center justify-between rounded-lg border border-zinc-200/70 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1.5">
-            <span class="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400"><span class="h-2 w-2 rounded-full bg-blue-500"></span>DOCX</span>
-            <strong id="cntDocx" class="font-semibold text-zinc-900 dark:text-zinc-100">-</strong>
+          <div class="flex items-center justify-between rounded-lg border border-zinc-200/60 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 px-2 py-1">
+            <span class="text-[#67a5db] font-medium">DOCX</span>
+            <strong id="cntDocx" class="text-[#2a2a2a] dark:text-zinc-100">-</strong>
           </div>
-          <div class="flex items-center justify-between rounded-lg border border-zinc-200/70 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1.5">
-            <span class="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400"><span class="h-2 w-2 rounded-full bg-rose-500"></span>PDF</span>
-            <strong id="cntPdf" class="font-semibold text-zinc-900 dark:text-zinc-100">-</strong>
+          <div class="flex items-center justify-between rounded-lg border border-zinc-200/60 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 px-2 py-1">
+            <span class="text-rose-500 font-medium">PDF</span>
+            <strong id="cntPdf" class="text-[#2a2a2a] dark:text-zinc-100">-</strong>
           </div>
-          <div class="flex items-center justify-between rounded-lg border border-zinc-200/70 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1.5">
-            <span class="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400"><span class="h-2 w-2 rounded-full bg-teal-500"></span>XLS/CSV</span>
-            <strong id="cntExcel" class="font-semibold text-zinc-900 dark:text-zinc-100">-</strong>
+          <div class="flex items-center justify-between rounded-lg border border-zinc-200/60 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 px-2 py-1">
+            <span class="text-[#e7c275] font-medium">XLS</span>
+            <strong id="cntExcel" class="text-[#2a2a2a] dark:text-zinc-100">-</strong>
           </div>
-          <div class="flex items-center justify-between rounded-lg border border-zinc-200/70 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1.5">
-            <span class="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400"><span class="h-2 w-2 rounded-full bg-emerald-500"></span>Mails</span>
-            <strong id="cntMail" class="font-semibold text-zinc-900 dark:text-zinc-100">-</strong>
+          <div class="flex items-center justify-between rounded-lg border border-zinc-200/60 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 px-2 py-1">
+            <span class="text-[#628d17] dark:text-[#eaf066] font-medium">Mails</span>
+            <strong id="cntMail" class="text-[#2a2a2a] dark:text-zinc-100">-</strong>
           </div>
-          <div class="flex items-center justify-between rounded-lg border border-zinc-200/70 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 py-1.5" title="Total des documents exploitables indexés">
-            <span class="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400"><span class="h-2 w-2 rounded-full bg-zinc-400"></span>Total</span>
-            <strong id="cntTotal" class="font-semibold text-zinc-900 dark:text-zinc-100">-</strong>
+          <div class="flex items-center justify-between rounded-lg border border-zinc-200/60 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 px-2 py-1">
+            <span class="text-zinc-500 font-medium">Total</span>
+            <strong id="cntTotal" class="text-[#2a2a2a] dark:text-zinc-100">-</strong>
           </div>
         </div>
 
-        <div class="flex flex-col gap-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-          <span id="metaTotal">Chargement des statistiques…</span>
-          <span id="metaSync">Dernière synchro : -</span>
-          <span id="metaProvider" class="truncate">Fournisseur IA : vérification…</span>
+        <div class="flex items-center justify-between text-[10.5px] text-zinc-500 dark:text-zinc-400">
+          <span id="metaSync" class="truncate">Synchro : -</span>
+          <button id="btnAudit" type="button" class="text-[#67a5db] hover:underline cursor-pointer shrink-0">Audit</button>
         </div>
 
-        <button id="btnOpenSources" class="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 dark:bg-emerald-600/20 dark:hover:bg-emerald-600/30 dark:border dark:border-emerald-500/30 text-white dark:text-emerald-300 px-3 py-2 text-xs font-medium transition cursor-pointer">
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
-          </svg>
-          Sources &amp; Indexation
-        </button>
-
-        <div class="grid grid-cols-2 gap-1.5">
-          <button id="btnQuickSync" class="inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2 py-1.5 text-[11.5px] font-medium text-zinc-700 dark:text-zinc-200 transition cursor-pointer disabled:opacity-50" title="Indexer les fichiers modifiés">
-            ↻ Indexer
+        <!-- Silent Background Sync Triggers (0 CMD/PowerShell popup) -->
+        <div class="grid grid-cols-3 gap-1">
+          <button id="btnBgQuickSync" type="button" class="sync-quick-btn inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-200 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 hover:bg-zinc-100 dark:hover:bg-obsidian-800 py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 transition cursor-pointer" title="Indexation rapide en arrière-plan">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8m0-5v5h5m-5 4a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16m-5 0h5v5"/></svg>
+            Index
           </button>
-          <button id="btnSyncOutlook" class="inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2 py-1.5 text-[11.5px] font-medium text-zinc-700 dark:text-zinc-200 transition cursor-pointer disabled:opacity-50" title="Importer et indexer les mails Outlook">
-            ✉ Outlook
+          <button id="btnBgOutlookSync" type="button" class="sync-quick-btn inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-200 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 hover:bg-zinc-100 dark:hover:bg-obsidian-800 py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 transition cursor-pointer" title="Synchro mails Outlook en arrière-plan">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+            Mails
           </button>
-        </div>
-
-        <div class="grid grid-cols-2 gap-1.5">
-          <button id="btnAudit" class="inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2 py-1.5 text-[11.5px] font-medium text-zinc-600 dark:text-zinc-300 transition cursor-pointer">
-            📊 Audit
-          </button>
-          <button id="btnOpenHub" class="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-2 py-1.5 text-[11.5px] font-semibold text-emerald-700 dark:text-emerald-300 transition cursor-pointer">
-            ⚡ Hub Connecté
+          <button id="btnBgFullSync" type="button" class="sync-quick-btn inline-flex items-center justify-center gap-1 rounded-lg border border-[#628d17]/40 bg-[#628d17]/15 hover:bg-[#628d17]/25 py-1.5 text-[11px] font-semibold text-[#4b6e10] dark:text-[#eaf066] transition cursor-pointer" title="Synchro complète silencieuse (SharePoint + Outlook + Index, 0 popup)">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            Complète
           </button>
         </div>
       </div>
 
       <!-- Footer -->
-      <div class="flex items-center justify-between pt-2 border-t border-zinc-200/70 dark:border-zinc-800 text-[11.5px] text-zinc-500 dark:text-zinc-400">
-        <span>100 % local · CPU</span>
-        <div class="flex items-center gap-1">
-          <button id="btnOpenSettings" class="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer" title="Paramètres du fournisseur IA">
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="3"/>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/>
-            </svg>
+      <div class="flex items-center justify-between pt-1.5 border-t border-zinc-200/70 dark:border-zinc-800 text-[11px] text-zinc-500 dark:text-zinc-400">
+        <span class="inline-flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          100 % local · CPU
+        </span>
+        <div class="flex items-center gap-0.5">
+          <button id="btnOpenSettings" type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer" title="Paramètres, Fournisseurs & Diagnostics">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
           </button>
-          <button id="btnTheme" class="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer" title="Basculer thème Clair / Sombre">
-            ◐
+          <button id="btnTheme" type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer" title="Basculer thème Clair / Sombre">
+            <svg id="themeIconSvg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
           </button>
         </div>
       </div>
     </aside>
 
-    <!-- Main Workspace -->
-    <main class="flex-1 flex flex-col min-w-0 h-full">
-      <!-- Topbar -->
-      <header class="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-zinc-200/70 dark:border-zinc-800/80 bg-white/80 dark:bg-zinc-950/80 backdrop-blur-md">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <button id="btnToggleSidebar" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer" title="Afficher/Masquer le panneau">
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/>
-            </svg>
-          </button>
-          <div class="flex items-center gap-2 min-w-0">
-            <img src="/static/favicon.png" alt="Logo RAG Local" class="h-7 w-7 rounded-lg shrink-0" />
-            <span class="font-semibold text-base tracking-tight text-zinc-900 dark:text-zinc-100 truncate">Personal-RAG</span>
-            <span class="hidden sm:inline-flex items-center rounded-full bg-emerald-600/12 dark:bg-emerald-500/15 border border-emerald-600/20 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Hub Local</span>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-2 flex-wrap justify-end">
-          <select id="projectSelect" class="h-8 min-w-[130px] max-w-[190px] shrink-0 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-100/80 dark:bg-zinc-900 px-3 text-xs font-medium text-zinc-700 dark:text-zinc-200 outline-none hover:border-zinc-300 dark:hover:border-zinc-700 cursor-pointer" title="Filtrer par projet">
-            <option value="all">Projet : Tous</option>
-          </select>
-
-          <select id="topKSelect" class="hidden sm:inline-block h-8 min-w-[106px] shrink-0 whitespace-nowrap rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-100/80 dark:bg-zinc-900 px-3 text-xs font-medium text-zinc-700 dark:text-zinc-200 outline-none hover:border-zinc-300 dark:hover:border-zinc-700 cursor-pointer" title="Nombre d'extraits envoyés au modèle">
-            <option value="5">5 sources</option>
-            <option value="6" selected>6 sources</option>
-            <option value="8">8 sources</option>
-            <option value="12">12 sources</option>
-          </select>
-
-          <!-- Provider / Model Pill Button -->
-          <button id="btnProviderPill" class="inline-flex h-8 items-center gap-1.5 rounded-full border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-3 text-xs font-medium text-zinc-800 dark:text-zinc-200 shadow-2xs transition cursor-pointer max-w-[220px]" title="Changer de fournisseur IA ou de modèle (Antigravity, Claude, OpenAI, Ollama…)">
-            <span id="providerDot" class="h-2 w-2 rounded-full bg-emerald-500 shrink-0"></span>
-            <span id="providerPillLabel" class="truncate">Fournisseur IA</span>
-            <svg class="w-3.5 h-3.5 text-zinc-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/>
-            </svg>
-          </button>
-        </div>
-      </header>
-
-      <!-- Chat Viewport -->
-      <div id="chatScroll" class="flex-1 overflow-y-auto px-4 sm:px-6 py-5 scroll-smooth">
-        <div class="mx-auto w-full max-w-3xl">
-
-          <!-- Welcome Screen -->
-          <section id="welcomeScreen" class="flex flex-col justify-center min-h-[calc(100vh-265px)] py-6 gap-7">
-            <div class="space-y-1.5">
-              <h1 class="text-3xl sm:text-4xl font-bold tracking-tight bg-linear-to-r from-emerald-600 via-lime-600 to-amber-500 dark:from-emerald-400 dark:via-lime-300 dark:to-amber-400 bg-clip-text text-transparent w-fit">
-                Bonjour
-              </h1>
-              <p class="text-lg sm:text-xl text-zinc-500 dark:text-zinc-400">
-                Interrogez vos documents, mails, agenda, Zotero et graphe de connaissances en local.
-              </p>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button class="starter-card group text-left rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 hover:border-emerald-500/50 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 p-4 flex flex-col justify-between gap-3 transition cursor-pointer shadow-2xs" data-prompt="Fais-moi la synthèse des derniers mails et décisions importantes sur nos projets en cours.">
-                <p class="text-sm font-medium text-zinc-800 dark:text-zinc-200 leading-snug">Synthétiser les derniers échanges mails et décisions clés</p>
-                <span class="self-end inline-flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-sm">✉</span>
-              </button>
-              <button class="starter-card group text-left rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 hover:border-amber-500/50 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 p-4 flex flex-col justify-between gap-3 transition cursor-pointer shadow-2xs" data-prompt="Quelles sont les présentations PowerPoint récentes et leurs principaux résultats ?">
-                <p class="text-sm font-medium text-zinc-800 dark:text-zinc-200 leading-snug">Retrouver des slides de COPIL ou résultats d'essais</p>
-                <span class="self-end inline-flex h-8 w-8 items-center justify-center rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 text-sm">📊</span>
-              </button>
-              <button class="starter-card group text-left rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 hover:border-blue-500/50 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 p-4 flex flex-col justify-between gap-3 transition cursor-pointer shadow-2xs" data-prompt="Quels protocoles, méthodes ou recommandations techniques apparaissent dans nos rapports Word et PDF ?">
-                <p class="text-sm font-medium text-zinc-800 dark:text-zinc-200 leading-snug">Explorer les protocoles et rapports Word / PDF</p>
-                <span class="self-end inline-flex h-8 w-8 items-center justify-center rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 text-sm">📄</span>
-              </button>
-              <button class="starter-card group text-left rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 hover:border-rose-500/50 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 p-4 flex flex-col justify-between gap-3 transition cursor-pointer shadow-2xs" data-prompt="Liste les échéances, jalons et prochaines étapes mentionnés dans la base documentaire.">
-                <p class="text-sm font-medium text-zinc-800 dark:text-zinc-200 leading-snug">Lister les échéances, jalons et prochaines étapes</p>
-                <span class="self-end inline-flex h-8 w-8 items-center justify-center rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm">🗓</span>
-              </button>
-            </div>
-          </section>
-
-          <!-- Conversation Messages -->
-          <section id="messagesList" class="hidden flex-col gap-6 pb-4"></section>
-        </div>
-      </div>
-
-      <!-- Composer Dock -->
-      <div class="shrink-0 px-4 sm:px-6 pt-2 pb-4 bg-gradient-to-t from-zinc-50 via-zinc-50/95 to-transparent dark:from-zinc-950 dark:via-zinc-950/95">
-        <div class="mx-auto w-full max-w-3xl flex flex-col gap-2">
-          <!-- Filters & Mode -->
-          <div class="flex items-center justify-between gap-2 flex-wrap px-1">
-            <div id="typeFilters" class="flex items-center gap-1.5 flex-wrap">
-              <button class="type-chip px-3 py-1 rounded-full text-xs font-medium border transition cursor-pointer" data-type="all">Tous</button>
-              <button class="type-chip px-3 py-1 rounded-full text-xs font-medium border transition cursor-pointer" data-type="pptx">PPTX</button>
-              <button class="type-chip px-3 py-1 rounded-full text-xs font-medium border transition cursor-pointer" data-type="docx">DOCX</button>
-              <button class="type-chip px-3 py-1 rounded-full text-xs font-medium border transition cursor-pointer" data-type="pdf">PDF</button>
-              <button class="type-chip px-3 py-1 rounded-full text-xs font-medium border transition cursor-pointer" data-type="excel">XLS/CSV</button>
-              <button class="type-chip px-3 py-1 rounded-full text-xs font-medium border transition cursor-pointer" data-type="mail">Mails</button>
-            </div>
-
-            <div class="inline-flex items-center rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-0.5">
-              <button class="mode-btn px-3 py-1 rounded-full text-xs font-medium transition cursor-pointer" data-mode="llm">✦ IA + RAG</button>
-              <button class="mode-btn px-3 py-1 rounded-full text-xs font-medium transition cursor-pointer" data-mode="direct">💬 Chat direct</button>
-              <button class="mode-btn px-3 py-1 rounded-full text-xs font-medium transition cursor-pointer" data-mode="search">🔍 Recherche</button>
-            </div>
-          </div>
-
-          <!-- Quick Slash Workflows -->
-          <div id="slashSkillsBar" class="flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 text-[11.5px]"></div>
-
-          <!-- Composer Input Box (mathematically centered single-line: leading-6 (24px) + py-2 (16px) = 40px == h-10 send button) -->
-          <div class="flex items-end gap-2.5 rounded-3xl border border-zinc-300/90 dark:border-zinc-700/80 bg-white dark:bg-zinc-900 pl-4 pr-2 py-2 shadow-sm focus-within:border-emerald-600 dark:focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 transition">
-            <button id="btnQuickAttach" type="button" class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer" title="Ajouter des documents ou dossiers au RAG">
-              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
-              </svg>
+    <!-- Main Content Column -->
+    <div class="flex-1 flex min-w-0 h-full overflow-hidden">
+      <main class="flex-1 flex flex-col min-w-0 h-full brand-ambient-bg">
+        <!-- Topbar -->
+        <header class="shrink-0 flex items-center justify-between gap-2 px-4 py-2.5 border-b border-zinc-200/70 dark:border-obsidian-800 bg-white/85 dark:bg-obsidian-950/85 backdrop-blur-md">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="btnToggleSidebar" type="button" class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-obsidian-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition cursor-pointer" title="Afficher/Masquer la barre latérale">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
-
-            <textarea
-              id="promptInput"
-              rows="1"
-              placeholder="Posez une question à votre base documentaire locale…"
-              class="flex-1 resize-none bg-transparent text-[15px] leading-6 py-2 min-h-10 max-h-44 overflow-y-hidden outline-none text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
-            ></textarea>
-
-            <button id="btnSend" type="button" disabled class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-700 hover:bg-emerald-600 text-white transition disabled:opacity-35 disabled:cursor-default cursor-pointer" title="Envoyer (Entrée)">
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/>
-              </svg>
-            </button>
+            <h1 id="viewHeaderTitle" class="font-display font-bold text-base tracking-wide text-[#2a2a2a] dark:text-zinc-100 truncate">Assistant Documentaire</h1>
           </div>
 
-          <div id="composerHint" class="text-center text-[11px] text-zinc-400 dark:text-zinc-500">
-            Base vectorielle 100 % locale (Qdrant CPU) · Fournisseur IA configurable à tout moment.
-          </div>
-        </div>
-      </div>
-    </main>
-  </div>
+          <div class="flex items-center gap-2 flex-wrap justify-end">
+            <select id="projectSelect" class="h-8 max-w-[180px] rounded-full border border-zinc-200 dark:border-obsidian-800 bg-[#f6f8f9] dark:bg-obsidian-900 px-3 text-xs font-medium text-zinc-700 dark:text-zinc-300 outline-none hover:border-[#628d17]/50 cursor-pointer" title="Détection automatique depuis votre question (ou ciblez un projet précis)">
+              <option value="all">Projet : Auto</option>
+            </select>
 
-  <!-- Outline / Audit Drawer -->
-  <div id="drawerBackdrop" class="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs hidden"></div>
-  <aside id="outlineDrawer" class="fixed inset-y-0 right-0 z-50 flex w-full max-w-2xl flex-col bg-white dark:bg-zinc-950 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl translate-x-full transition-transform duration-200">
-    <div class="flex items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 px-5 py-3.5">
-      <h2 id="drawerTitle" class="text-sm font-semibold truncate text-zinc-900 dark:text-zinc-100">Aperçu du document</h2>
-      <div class="flex items-center gap-2 shrink-0">
-        <button id="drawerOpenBtn" class="rounded-lg border border-emerald-600/30 bg-emerald-600/10 hover:bg-emerald-600/20 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 transition cursor-pointer">Ouvrir</button>
-        <button id="drawerCopyBtn" class="rounded-lg border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition cursor-pointer">Copier</button>
-        <button id="drawerCloseBtn" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Fermer">✕</button>
-      </div>
-    </div>
-    <div id="drawerBody" class="flex-1 overflow-y-auto p-5 md-prose text-zinc-800 dark:text-zinc-200">Chargement…</div>
-  </aside>
-
-  <!-- Modal: Provider & Model Settings -->
-  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-    <div class="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden">
-      <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 px-5 py-4">
-        <div>
-          <h2 class="text-base font-semibold text-zinc-900 dark:text-zinc-100">Fournisseur IA &amp; Modèles</h2>
-          <p class="text-xs text-zinc-500 dark:text-zinc-400">Changez de fournisseur (Antigravity, Claude, OpenAI, Mistral, Ollama…) sans rien recoder.</p>
-        </div>
-        <button data-close-modal="settingsModal" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">✕</button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto p-5 space-y-4">
-        <!-- Provider cards grid -->
-        <div id="providersGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
-
-        <!-- Selected provider details -->
-        <div id="providerConfigBox" class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <span id="cfgProviderTitle" class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Configuration</span>
-            <span id="cfgProviderBadge" class="text-xs px-2 py-0.5 rounded-full"></span>
-          </div>
-          <p id="cfgProviderHint" class="text-xs text-zinc-500 dark:text-zinc-400"></p>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Modèle prédéfini</label>
-              <select id="cfgModelSelect" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-emerald-500"></select>
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Ou identifiant modèle personnalisé</label>
-              <input id="cfgCustomModel" type="text" placeholder="ex: claude-sonnet-4-5, mistral-nemo…" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-emerald-500" />
+            <!-- Topbar Quick Model Switcher Pill -->
+            <div class="relative">
+              <button id="btnProviderPill" type="button" class="inline-flex h-8 items-center gap-1.5 rounded-full border border-zinc-200 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 hover:bg-zinc-100 dark:hover:bg-obsidian-800 px-3 text-xs font-medium text-[#2a2a2a] dark:text-zinc-200 shadow-2xs transition cursor-pointer max-w-[230px]" title="Changer rapidement de modèle Gemini / IA">
+                <span id="providerDot" class="h-2 w-2 rounded-full bg-[#628d17] dark:bg-[#eaf066] shrink-0"></span>
+                <span id="providerPillLabel" class="truncate">Modèle IA</span>
+                <svg class="w-3.5 h-3.5 text-zinc-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div id="topModelPopover" class="hidden absolute right-0 top-10 z-50 w-80 rounded-2xl border border-zinc-200 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 shadow-2xl overflow-hidden"></div>
             </div>
           </div>
+        </header>
 
-          <div id="cfgBaseUrlWrap" class="hidden space-y-1.5">
-            <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400">URL de l'API (Base URL)</label>
-            <input id="cfgBaseUrl" type="url" placeholder="https://api.openai.com/v1" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-emerald-500" />
-            <div id="cfgUrlPresets" class="flex flex-wrap gap-1.5 pt-0.5"></div>
+        <!-- ==================== VIEW 1: CHAT ==================== -->
+        <div id="viewChat" data-workspace-view="chat" class="flex-1 flex flex-col min-h-0">
+          <!-- Chat Viewport -->
+          <div id="chatScroll" class="flex-1 overflow-y-auto px-4 sm:px-6 py-5 scroll-smooth">
+            <div class="mx-auto w-full max-w-3xl">
+
+              <!-- Welcome Screen -->
+              <section id="welcomeScreen" class="flex flex-col justify-center min-h-[calc(100vh-295px)] py-4 gap-6">
+                <div class="space-y-2">
+                  <div class="inline-flex items-center gap-2 rounded-full border border-[#628d17]/35 bg-[#628d17]/12 px-3 py-1 text-[11px] font-medium text-[#4b6e10] dark:text-[#eaf066]">
+                    <span class="h-1.5 w-1.5 rounded-full bg-[#628d17] dark:bg-[#eaf066]"></span>
+                    <span id="welcomeModelBadge">Prêt · Antigravity + Gemini + RAG local</span>
+                  </div>
+                  <h2 class="font-display text-4xl sm:text-5xl font-bold tracking-wide bg-linear-to-r from-[#628d17] via-[#eaf066] to-[#ee8c00] bg-clip-text text-transparent w-fit">
+                    Bonjour
+                  </h2>
+                  <p class="text-base sm:text-lg text-zinc-600 dark:text-zinc-400">
+                    Interrogez votre base locale, visualisez vos données en graphiques et générez vos PowerPoint &amp; Word conformes à la charte.
+                  </p>
+                </div>
+
+                <!-- Today's Pulse Strip (clickable -> Briefing) -->
+                <div id="welcomePulseStrip" class="hidden rounded-2xl border border-[#e7c275]/35 bg-white dark:bg-obsidian-900/90 px-4 py-3 flex-wrap items-center justify-between gap-3 text-xs">
+                  <div class="flex flex-wrap items-center gap-3">
+                    <span id="pulseMeetings" class="inline-flex items-center gap-1.5 font-medium text-[#2a2a2a] dark:text-zinc-200"></span>
+                    <span id="pulseActions" class="inline-flex items-center gap-1.5 font-medium text-[#ee8c00]"></span>
+                  </div>
+                  <button id="btnPulseOpenBrief" type="button" class="text-[#628d17] dark:text-[#eaf066] font-semibold hover:underline cursor-pointer">Ouvrir le briefing →</button>
+                </div>
+
+                <!-- Starter Cards (Natural language — zero buttons needed!) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button type="button" class="starter-card group text-left rounded-2xl border border-zinc-200/80 dark:border-obsidian-800 bg-white dark:bg-obsidian-900/85 hover:border-[#628d17]/70 dark:hover:border-[#eaf066]/45 hover:shadow-sm p-4 flex flex-col justify-between gap-3 transition cursor-pointer" data-prompt="Fais-moi le briefing du matin : résume mes derniers mails urgents, les actions à suivre et mes réunions Outlook à venir.">
+                    <div class="space-y-1">
+                      <div class="text-[11px] font-semibold text-[#628d17] dark:text-[#eaf066] uppercase tracking-wider">Mails &amp; Agenda</div>
+                      <p class="text-sm font-medium text-[#2a2a2a] dark:text-zinc-200 leading-snug">Résumer mes derniers mails urgents et mes réunions à venir</p>
+                    </div>
+                    <span class="self-end inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#628d17]/15 text-[#628d17] dark:text-[#eaf066]">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                    </span>
+                  </button>
+
+                  <button type="button" class="starter-card group text-left rounded-2xl border border-zinc-200/80 dark:border-obsidian-800 bg-white dark:bg-obsidian-900/85 hover:border-[#e7c275]/70 hover:shadow-sm p-4 flex flex-col justify-between gap-3 transition cursor-pointer" data-prompt="Analyse nos documents récents et fais-moi un graphique comparatif ainsi qu'un schéma de synthèse des points clés.">
+                    <div class="space-y-1">
+                      <div class="text-[11px] font-semibold text-[#b4892c] dark:text-[#e7c275] uppercase tracking-wider">Graphiques &amp; Schémas</div>
+                      <p class="text-sm font-medium text-[#2a2a2a] dark:text-zinc-200 leading-snug">Générer automatiquement un graphique interactif ou diagramme</p>
+                    </div>
+                    <span class="self-end inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#e7c275]/20 text-[#9c721f] dark:text-[#e7c275]">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18M18 17V9M13 17V5M8 17v-3"/></svg>
+                    </span>
+                  </button>
+
+                  <button type="button" class="starter-card group text-left rounded-2xl border border-zinc-200/80 dark:border-obsidian-800 bg-white dark:bg-obsidian-900/85 hover:border-[#ee8c00]/70 hover:shadow-sm p-4 flex flex-col justify-between gap-3 transition cursor-pointer" data-prompt="Fais-moi un PowerPoint de 5 slides synthétisant l'avancement récent de nos projets d'après mes documents et mails.">
+                    <div class="space-y-1">
+                      <div class="text-[11px] font-semibold text-[#ee8c00] uppercase tracking-wider">PowerPoint (.pptx)</div>
+                      <p class="text-sm font-medium text-[#2a2a2a] dark:text-zinc-200 leading-snug">Demander simplement un PowerPoint prêt à exporter en 1 clic</p>
+                    </div>
+                    <span class="self-end inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#ee8c00]/15 text-[#ee8c00]">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h20M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3m4 18 5-5 5 5"/></svg>
+                    </span>
+                  </button>
+
+                  <button type="button" class="starter-card group text-left rounded-2xl border border-zinc-200/80 dark:border-obsidian-800 bg-white dark:bg-obsidian-900/85 hover:border-[#67a5db]/70 hover:shadow-sm p-4 flex flex-col justify-between gap-3 transition cursor-pointer" data-prompt="Rédige un document Word structuré avec tableaux et points clés résumant nos derniers rapports et échanges.">
+                    <div class="space-y-1">
+                      <div class="text-[11px] font-semibold text-[#3f82bf] dark:text-[#67a5db] uppercase tracking-wider">Document Word (.docx)</div>
+                      <p class="text-sm font-medium text-[#2a2a2a] dark:text-zinc-200 leading-snug">Demander simplement une note ou un compte-rendu Word Charte</p>
+                    </div>
+                    <span class="self-end inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#67a5db]/18 text-[#3f82bf] dark:text-[#67a5db]">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>
+                    </span>
+                  </button>
+                </div>
+              </section>
+
+              <!-- Conversation Messages -->
+              <section id="messagesList" class="hidden flex-col gap-6 pb-4"></section>
+            </div>
           </div>
 
-          <div id="cfgApiKeyWrap" class="hidden space-y-1">
-            <div class="flex items-center justify-between">
-              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400">Clé API (stockée uniquement en local dans <code class="text-[11px]">data/llm_config.json</code>)</label>
-              <span id="cfgApiKeyStatus" class="text-[11px] text-emerald-600 dark:text-emerald-400"></span>
+          <!-- Minimalist Gemini × Antigravity Composer Dock (Zero manual switches: the prompt drives everything!) -->
+          <div class="shrink-0 px-4 sm:px-6 pt-2 pb-4 bg-gradient-to-t from-[#f6f8f9] via-[#f6f8f9]/95 to-transparent dark:from-obsidian-950 dark:via-obsidian-950/95">
+            <div class="mx-auto w-full max-w-3xl flex flex-col gap-2 relative">
+
+              <!-- Slash Command Autocomplete Popover (optional power-user shortcut when typing /) -->
+              <div id="slashMenu" class="hidden absolute left-0 right-0 bottom-full mb-2 z-40 rounded-2xl border border-zinc-200 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 shadow-2xl overflow-hidden max-h-64 overflow-y-auto"></div>
+
+              <!-- Pending Chat Attachments Preview Strip -->
+              <div id="pendingAttachmentsBar" class="hidden flex-wrap items-center gap-1.5 px-1"></div>
+
+              <!-- Unified Rounded Composer Box -->
+              <div class="rounded-3xl border border-zinc-300/90 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 shadow-sm focus-within:border-[#628d17] dark:focus-within:border-[#eaf066]/65 focus-within:ring-2 focus-within:ring-[#628d17]/20 transition">
+                <div class="px-4 pt-3 pb-1">
+                  <textarea
+                    id="promptInput"
+                    rows="1"
+                    placeholder="Demandez ce que vous voulez : vos mails, vos documents, un graphique, un PowerPoint, un Word…"
+                    class="w-full resize-none bg-transparent text-[15px] leading-6 min-h-[32px] max-h-44 overflow-y-hidden outline-none text-[#2a2a2a] dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500"
+                  ></textarea>
+                </div>
+
+                <!-- Clean Composer Bottom Bar -->
+                <div class="flex items-center justify-between gap-2 px-2.5 pb-2 pt-1">
+                  <!-- Left: Attach File / Image -->
+                  <div class="flex items-center gap-2">
+                    <input id="chatAttachInput" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.xls,.csv,.txt,.md,.png,.jpg,.jpeg,.webp" class="hidden" />
+                    <button id="btnChatAttach" type="button" class="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-obsidian-800 hover:text-[#628d17] dark:hover:text-[#eaf066] transition cursor-pointer" title="Joindre un fichier ou une image (ou glissez-déposez n'importe où)">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                      <span class="hidden sm:inline">Joindre</span>
+                    </button>
+                    <span class="hidden md:inline-flex items-center gap-1 text-[11px] text-zinc-400 dark:text-zinc-500">
+                      <span class="h-1.5 w-1.5 rounded-full bg-[#628d17] dark:bg-[#eaf066]/70"></span>
+                      Routage auto (RAG, Visuels, PPTX, Word)
+                    </span>
+                  </div>
+
+                  <!-- Right: 1-Click Gemini Model Picker + Send -->
+                  <div class="flex items-center gap-1.5 ml-auto relative">
+                    <button id="btnComposerModel" type="button" class="inline-flex h-8 items-center gap-1.5 rounded-full border border-zinc-200 dark:border-obsidian-800 bg-[#f6f8f9] dark:bg-obsidian-950 hover:bg-zinc-100 dark:hover:bg-obsidian-800 px-3 text-xs font-medium text-[#2a2a2a] dark:text-zinc-200 transition cursor-pointer max-w-[215px]" title="Choisir le modèle Gemini / IA">
+                      <span id="composerModelDot" class="h-1.5 w-1.5 rounded-full bg-[#628d17] dark:bg-[#eaf066] shrink-0"></span>
+                      <span id="composerModelLabel" class="truncate">Gemini · Auto</span>
+                      <svg class="w-3.5 h-3.5 text-zinc-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <!-- Floating Model Picker Popover anchored to composer -->
+                    <div id="composerModelPopover" class="hidden absolute right-10 bottom-11 z-50 w-80 rounded-2xl border border-zinc-200 dark:border-obsidian-800 bg-white dark:bg-obsidian-900 shadow-2xl overflow-hidden"></div>
+
+                    <button id="btnSend" type="button" disabled class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#628d17] hover:bg-[#537813] text-white transition disabled:opacity-35 disabled:cursor-default cursor-pointer" title="Envoyer (Entrée)">
+                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== VIEW 2: BRIEFING & AGENDA ==================== -->
+        <section id="viewBriefing" data-workspace-view="briefing" class="hidden flex-1 overflow-y-auto p-6">
+          <div class="mx-auto max-w-4xl space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Briefing quotidien &amp; Agenda Outlook</h2>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">Mails demandant action, réunions à venir et création de brouillons Outlook (jamais d'envoi automatique).</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btnBriefAskChat" type="button" class="rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 text-xs font-semibold transition cursor-pointer">Synthétiser par l'IA</button>
+                <button id="btnRefreshBriefing" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer">Actualiser</button>
+              </div>
+            </div>
+            <div id="hubBriefingContent" class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-5 space-y-4 text-xs text-zinc-700 dark:text-zinc-300">
+              Chargement du briefing…
+            </div>
+            <div class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-5 space-y-3 text-xs">
+              <div class="font-semibold text-sm text-zinc-800 dark:text-zinc-200">Rédiger un brouillon Outlook (Human-in-the-Loop)</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input id="draftTo" type="text" placeholder="Destinataire(s) ex: nom@domaine.fr" class="rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs outline-none focus:border-emerald-500" />
+                <input id="draftSubject" type="text" placeholder="Objet du mail" class="rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs outline-none focus:border-emerald-500" />
+              </div>
+              <textarea id="draftBody" rows="4" placeholder="Corps du brouillon…" class="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs outline-none focus:border-emerald-500"></textarea>
+              <div class="flex items-center justify-between gap-2">
+                <label class="inline-flex items-center gap-2 text-zinc-500 dark:text-zinc-400 cursor-pointer">
+                  <input id="draftOpenWindow" type="checkbox" checked class="rounded accent-emerald-600" /> Ouvrir la fenêtre Outlook pour relecture
+                </label>
+                <button id="btnSaveDraft" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 font-semibold cursor-pointer">Enregistrer dans Brouillons</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 3: INTERACTIVE KNOWLEDGE GRAPH & VERSIONS ==================== -->
+        <section id="viewGraph" data-workspace-view="graph" class="hidden flex-1 overflow-y-auto p-6">
+          <div class="mx-auto max-w-5xl space-y-5 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Graphe de connaissances interactif &amp; Versions</h2>
+                <p class="text-xs text-zinc-500 dark:text-zinc-400">LightRAG SQLite local : explorez visuellement Projets, Personnes, Organisations et Documents.</p>
+              </div>
+              <button id="btnRebuildGraph" type="button" class="rounded-xl border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-3.5 py-2 font-medium cursor-pointer">Reconstruire le graphe</button>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <input id="graphQuery" type="text" placeholder="Filtrer sur un projet, une personne ou une organisation (vide = vue globale)…" class="flex-1 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3.5 py-2 text-xs outline-none focus:border-emerald-500" />
+              <button id="btnSearchGraph" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 font-semibold cursor-pointer">Explorer</button>
+              <button id="btnResetGraph" type="button" class="rounded-xl border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-3 py-2 cursor-pointer">Vue globale</button>
+            </div>
+
+            <!-- Interactive Force-Directed SVG Graph -->
+            <div id="interactiveGraphBox"></div>
+
+            <!-- Entity Details / Pills -->
+            <div id="hubGraphResults" class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-4 space-y-3"></div>
+
+            <!-- Document Versions Detector -->
+            <div class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-sm text-zinc-800 dark:text-zinc-200">Versions multiples &amp; doublons détectés</span>
+                <button id="btnCheckVersions" type="button" class="rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-3 py-1 cursor-pointer">Analyser</button>
+              </div>
+              <div id="hubVersionsResults" class="space-y-2 text-zinc-600 dark:text-zinc-400"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 4: SOURCES & SILENT SYNC ==================== -->
+        <section id="viewSources" data-workspace-view="sources" class="hidden flex-1 overflow-y-auto p-6">
+          <div class="mx-auto max-w-4xl space-y-5 text-xs">
+            <div>
+              <h2 class="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Sources documentaires &amp; Synchronisation silencieuse</h2>
+              <p class="text-xs text-zinc-500 dark:text-zinc-400">Importez des fichiers, gérez vos dossiers SharePoint/locaux et suivez les synchronisations sans aucune fenêtre CMD/PowerShell.</p>
+            </div>
+
+            <!-- Sub-tabs -->
+            <div class="flex border-b border-zinc-200 dark:border-zinc-800 gap-4 text-xs font-medium">
+              <button type="button" class="src-tab py-2.5 border-b-2 transition cursor-pointer" data-tab="upload">Importer des fichiers</button>
+              <button type="button" class="src-tab py-2.5 border-b-2 transition cursor-pointer" data-tab="folders">Dossiers sources</button>
+              <button type="button" class="src-tab py-2.5 border-b-2 transition cursor-pointer" data-tab="index">Synchronisation &amp; Journal</button>
+            </div>
+
+            <!-- TAB 1: Upload -->
+            <div id="tabUpload" class="src-tab-panel space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Dossier projet de destination (optionnel)</label>
+                  <input id="uploadProjectInput" list="existingProjectsList" type="text" placeholder="ex: MAICAL, Protocoles, Divers…" class="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-emerald-500" />
+                  <datalist id="existingProjectsList"></datalist>
+                </div>
+                <div class="flex items-end">
+                  <label class="inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 pb-2 cursor-pointer">
+                    <input id="uploadAutoIndex" type="checkbox" checked class="rounded accent-emerald-600" />
+                    Indexer automatiquement en arrière-plan après import
+                  </label>
+                </div>
+              </div>
+
+              <div id="dropZone" class="rounded-2xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 hover:border-emerald-500 bg-white dark:bg-zinc-900/60 p-8 text-center transition cursor-pointer">
+                <input id="fileUploadInput" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.xls,.csv,.eml,.msg,.txt,.md" class="hidden" />
+                <div class="mx-auto mb-2 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-600/12 text-emerald-600 dark:text-emerald-400">
+                  <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m12-7-5-5-5 5m5-5v12"/></svg>
+                </div>
+                <p class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Glissez-déposez vos documents ici ou cliquez pour parcourir</p>
+                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">PDF, DOCX, PPTX, XLSX, XLS, CSV, EML, MSG, TXT, MD · Stockés dans <code>Imports_Manuels/</code></p>
+              </div>
+
+              <div class="space-y-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Documents importés manuellement (<span id="manualFilesCount">0</span>)</h3>
+                <div id="manualFilesList" class="divide-y divide-zinc-200/70 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 max-h-60 overflow-y-auto"></div>
+              </div>
+            </div>
+
+            <!-- TAB 2: Folders -->
+            <div id="tabFolders" class="src-tab-panel hidden space-y-5">
+              <div class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 p-4 space-y-3">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Ajouter un dossier au RAG</h3>
+                <div class="flex gap-2">
+                  <input id="addFolderPath" type="text" placeholder="C:\Users\VotreNom\Documents\..." class="flex-1 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs outline-none focus:border-emerald-500" />
+                  <button id="btnPickFolder" type="button" class="rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-3.5 py-2 text-xs font-medium cursor-pointer whitespace-nowrap">Parcourir…</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-4">
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer text-zinc-700 dark:text-zinc-300">
+                    <input type="radio" name="folderMode" value="direct" checked class="accent-emerald-600" />
+                    <span><strong>Indexation directe</strong> (lecture seule, immédiat)</span>
+                  </label>
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer text-zinc-700 dark:text-zinc-300">
+                    <input type="radio" name="folderMode" value="mirror" class="accent-emerald-600" />
+                    <span><strong>Miroir SharePoint</strong> (<code>Sources.txt</code>, sans photos)</span>
+                  </label>
+                </div>
+                <div id="folderExcludesWrap" class="hidden">
+                  <label class="block text-xs text-zinc-500 mb-1">Sous-dossiers à exclure (un chemin par ligne)</label>
+                  <textarea id="addFolderExcludes" rows="2" placeholder="C:\...\SousDossierAExclure" class="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs outline-none focus:border-emerald-500"></textarea>
+                </div>
+                <div class="flex justify-end">
+                  <button id="btnAddFolder" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 text-xs font-semibold cursor-pointer">+ Ajouter ce dossier</button>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Dossiers directs indexés (<code>DOCS_DIRS</code>)</h3>
+                <div id="directDirsList" class="divide-y divide-zinc-200/70 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60"></div>
+              </div>
+
+              <div class="space-y-2">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Sources SharePoint miroir (<code>Sources.txt</code>)</h3>
+                <div id="mirrorDirsList" class="divide-y divide-zinc-200/70 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 max-h-64 overflow-y-auto"></div>
+              </div>
+            </div>
+
+            <!-- TAB 3: Sync & Logs -->
+            <div id="tabIndex" class="src-tab-panel hidden space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button type="button" data-index-mode="quick" class="idx-trigger text-left rounded-2xl border border-zinc-200 dark:border-zinc-800 hover:border-emerald-500 bg-white dark:bg-zinc-900/70 p-4 space-y-1.5 transition cursor-pointer">
+                  <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Indexation rapide</div>
+                  <p class="text-xs text-zinc-500 dark:text-zinc-400">Indexe uniquement les fichiers ajoutés ou modifiés.</p>
+                </button>
+                <button type="button" data-index-mode="outlook" class="idx-trigger text-left rounded-2xl border border-zinc-200 dark:border-zinc-800 hover:border-emerald-500 bg-white dark:bg-zinc-900/70 p-4 space-y-1.5 transition cursor-pointer">
+                  <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Outlook + Index</div>
+                  <p class="text-xs text-zinc-500 dark:text-zinc-400">Exporte les mails Outlook (+ PJ + purge corbeille) et met à jour Qdrant.</p>
+                </button>
+                <button type="button" data-index-mode="full" class="idx-trigger text-left rounded-2xl border border-emerald-500/40 hover:border-emerald-500 bg-emerald-500/5 dark:bg-emerald-500/10 p-4 space-y-1.5 transition cursor-pointer">
+                  <div class="text-sm font-semibold text-emerald-700 dark:text-emerald-300">Synchro complète silencieuse</div>
+                  <p class="text-xs text-zinc-500 dark:text-zinc-400">Miroir SharePoint + Outlook + Qdrant + Graphe (100 % Python, 0 popup).</p>
+                </button>
+              </div>
+
+              <div class="flex items-center justify-between rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 px-4 py-2.5">
+                <span class="text-zinc-600 dark:text-zinc-400">Reconstruire entièrement la base vectorielle depuis zéro</span>
+                <button type="button" data-index-mode="force" class="idx-trigger rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 px-3 py-1 font-medium cursor-pointer">Forcer la ré-indexation</button>
+              </div>
+
+              <div id="indexProgressBox" class="hidden rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
+                <div class="flex items-center justify-between gap-2 text-xs">
+                  <span id="indexProgressLabel" class="font-semibold text-zinc-800 dark:text-zinc-200">Préparation…</span>
+                  <span id="indexProgressPct" class="font-mono text-zinc-500">0 %</span>
+                </div>
+                <div class="h-2 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                  <div id="indexProgressBar" class="h-full bg-emerald-600 transition-all duration-200" style="width: 0%"></div>
+                </div>
+                <div id="indexProgressCounters" class="flex flex-wrap gap-3 text-[11px] text-zinc-500 dark:text-zinc-400"></div>
+                <pre id="indexLogOutput" class="max-h-56 overflow-y-auto rounded-xl bg-zinc-950 text-zinc-200 p-3 text-[11px] font-mono leading-relaxed whitespace-pre-wrap"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 5: ZOTERO ==================== -->
+        <section id="viewZotero" data-workspace-view="zotero" class="hidden flex-1 overflow-y-auto p-6">
+          <div class="mx-auto max-w-4xl space-y-4 text-xs">
+            <div>
+              <h2 class="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Bibliothèque scientifique Zotero (local)</h2>
+              <div id="hubZoteroStats" class="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Chargement des statistiques Zotero…</div>
             </div>
             <div class="flex gap-2">
-              <input id="cfgApiKey" type="password" autocomplete="off" placeholder="Laissez vide pour conserver la clé existante" class="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-emerald-500" />
-              <button id="btnClearApiKey" type="button" class="rounded-lg border border-zinc-300 dark:border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">Effacer</button>
+              <input id="zoteroQuery" type="text" placeholder="Rechercher dans Zotero (sujet, auteur, DOI, espèce, fermentation…)" class="flex-1 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3.5 py-2.5 text-xs outline-none focus:border-emerald-500" />
+              <button id="btnSearchZotero" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-5 py-2.5 font-semibold cursor-pointer">Rechercher</button>
             </div>
+            <div id="hubZoteroResults" class="space-y-2.5"></div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 6: MEMORY ==================== -->
+        <section id="viewMemory" data-workspace-view="memory" class="hidden flex-1 overflow-y-auto p-6">
+          <div class="mx-auto max-w-4xl space-y-4 text-xs">
+            <div>
+              <h2 class="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Mémoire agentique persistante</h2>
+              <p class="text-xs text-zinc-500 dark:text-zinc-400">Faits, décisions et préférences injectés automatiquement dans toutes les réponses IA.</p>
+            </div>
+            <div class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 p-4 space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                <select id="memCategory" class="rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-2.5 py-2 text-xs">
+                  <option value="general">Général</option>
+                  <option value="preference">Préférence</option>
+                  <option value="decision">Décision</option>
+                  <option value="project">Projet</option>
+                  <option value="person">Interlocuteur</option>
+                  <option value="action">Action à suivre</option>
+                </select>
+                <input id="memProject" type="text" placeholder="Projet (optionnel)" class="rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs" />
+                <input id="memContent" type="text" placeholder="Fait, décision ou préférence à retenir…" class="sm:col-span-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs" />
+              </div>
+              <div class="flex justify-end">
+                <button id="btnAddMemory" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 font-semibold cursor-pointer">+ Enregistrer en mémoire</button>
+              </div>
+            </div>
+            <div id="hubMemoryList" class="space-y-2"></div>
+          </div>
+        </section>
+      </main>
+
+      <!-- ==================== RIGHT SPLIT-SCREEN CANVAS / OUTLINE DRAWER ==================== -->
+      <aside id="rightPanel" class="hidden w-full lg:w-[46%] max-w-2xl shrink-0 flex-col border-l border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 h-full z-30 fixed lg:static inset-y-0 right-0 shadow-2xl lg:shadow-none">
+        <div class="flex items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 px-4 py-3">
+          <div class="min-w-0">
+            <div id="rightPanelKicker" class="text-[10px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Aperçu</div>
+            <h2 id="drawerTitle" class="text-sm font-semibold truncate text-zinc-900 dark:text-zinc-100">Document</h2>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button id="drawerOpenBtn" type="button" class="hidden rounded-lg border border-emerald-600/30 bg-emerald-600/10 hover:bg-emerald-600/20 px-2.5 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 transition cursor-pointer">Ouvrir</button>
+            <button id="drawerExportBtn" type="button" class="hidden rounded-lg border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition cursor-pointer">Exporter</button>
+            <button id="drawerCopyBtn" type="button" class="rounded-lg border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition cursor-pointer">Copier</button>
+            <button id="drawerCloseBtn" type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer" title="Fermer">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
           </div>
         </div>
+        <div id="drawerBody" class="flex-1 overflow-y-auto p-5 md-prose text-zinc-800 dark:text-zinc-200"></div>
+      </aside>
+    </div>
+  </div>
 
-        <!-- RAG Quality & Performance Settings -->
-        <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Moteur RAG &amp; Reranking</span>
-            <span id="cfgQdrantBadge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">Qdrant</span>
+  <!-- ==================== MODAL: SETTINGS, AUTOMATIONS & DIAGNOSTICS ==================== -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+    <div class="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 px-5 py-4">
+        <div>
+          <h2 class="text-base font-semibold text-zinc-900 dark:text-zinc-100">Paramètres &amp; Système</h2>
+          <p class="text-xs text-zinc-500 dark:text-zinc-400">Fournisseurs IA (Gemini, Antigravity, Claude, Ollama), Automations silencieuses et Diagnostics.</p>
+        </div>
+        <button type="button" data-close-modal="settingsModal" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">✕</button>
+      </div>
+
+      <!-- Settings Tabs -->
+      <div class="flex border-b border-zinc-200 dark:border-zinc-800 px-5 gap-4 text-xs font-medium">
+        <button type="button" class="cfg-tab py-2.5 border-b-2 border-emerald-600 text-emerald-700 dark:text-emerald-400 cursor-pointer" data-cfg-tab="providers">Fournisseurs IA</button>
+        <button type="button" class="cfg-tab py-2.5 border-b-2 border-transparent text-zinc-500 cursor-pointer" data-cfg-tab="automations">Automations &amp; Arrière-plan</button>
+        <button type="button" class="cfg-tab py-2.5 border-b-2 border-transparent text-zinc-500 cursor-pointer" data-cfg-tab="diagnostics">Santé &amp; APIs externes</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+        <!-- Tab Providers -->
+        <div data-cfg-panel="providers" class="space-y-4">
+          <div id="providersGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+
+          <div id="providerConfigBox" class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span id="cfgProviderTitle" class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Configuration</span>
+              <div class="flex items-center gap-2">
+                <span id="cfgProviderBadge" class="text-[11px] px-2.5 py-0.5 rounded-full"></span>
+                <button id="btnTestProvider" type="button" class="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2.5 py-1 text-[11px] font-medium cursor-pointer">Tester</button>
+              </div>
+            </div>
+            <p id="cfgProviderHint" class="text-xs text-zinc-500 dark:text-zinc-400"></p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Modèle par défaut</label>
+                <select id="cfgModelSelect" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-emerald-500"></select>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Ou identifiant personnalisé</label>
+                <input id="cfgCustomModel" type="text" placeholder="ex: gemini-2.5-pro, mistral-nemo…" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-emerald-500" />
+              </div>
+            </div>
+
+            <div id="cfgBaseUrlWrap" class="hidden space-y-1.5">
+              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400">URL de l'API (Base URL)</label>
+              <input id="cfgBaseUrl" type="url" placeholder="https://api.openai.com/v1" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-emerald-500" />
+              <div id="cfgUrlPresets" class="flex flex-wrap gap-1.5 pt-0.5"></div>
+            </div>
+
+            <div id="cfgApiKeyWrap" class="hidden space-y-1">
+              <div class="flex items-center justify-between">
+                <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400">Clé API (locale uniquement dans <code>data/llm_config.json</code>)</label>
+                <span id="cfgApiKeyStatus" class="text-[11px] text-emerald-600 dark:text-emerald-400"></span>
+              </div>
+              <div class="flex gap-2">
+                <input id="cfgApiKey" type="password" autocomplete="off" placeholder="Laissez vide pour conserver la clé existante" class="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-emerald-500" />
+                <button id="btnClearApiKey" type="button" class="rounded-lg border border-zinc-300 dark:border-zinc-700 px-2.5 py-1.5 text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">Effacer</button>
+              </div>
+            </div>
           </div>
-          <div>
-            <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Reranking des extraits (CPU)</label>
-            <select id="cfgRerankMode" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-emerald-500">
+
+          <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Moteur RAG &amp; Reranking</span>
+              <span id="cfgQdrantBadge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">Qdrant</span>
+            </div>
+            <select id="cfgRerankMode" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs outline-none focus:border-emerald-500">
               <option value="lexical">Hybride FR léger (0 Mo RAM, &lt; 3 ms) — Recommandé</option>
               <option value="cross_encoder">Cross-Encoder ONNX (80 Mo RAM, ~250 ms)</option>
               <option value="none">Désactivé (RRF Qdrant pur)</option>
             </select>
           </div>
         </div>
-      </div>
 
-      <div class="flex items-center justify-end gap-2 border-t border-zinc-200 dark:border-zinc-800 px-5 py-3.5 bg-zinc-50 dark:bg-zinc-950/40">
-        <button data-close-modal="settingsModal" class="rounded-xl border border-zinc-200 dark:border-zinc-700 px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">Annuler</button>
-        <button id="btnSaveProvider" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 text-xs font-semibold shadow-xs transition cursor-pointer">Enregistrer et activer</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Modal: Sources & Indexing Manager -->
-  <div id="sourcesModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-    <div class="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden">
-      <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 px-5 py-4">
-        <div>
-          <h2 class="text-base font-semibold text-zinc-900 dark:text-zinc-100">Sources documentaires &amp; Indexation</h2>
-          <p class="text-xs text-zinc-500 dark:text-zinc-400">Ajoutez des fichiers ou dossiers au RAG local et lancez une indexation avec suivi en direct.</p>
-        </div>
-        <button data-close-modal="sourcesModal" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">✕</button>
-      </div>
-
-      <!-- Tabs -->
-      <div class="flex border-b border-zinc-200 dark:border-zinc-800 px-5 gap-4 text-xs font-medium">
-        <button class="src-tab py-3 border-b-2 transition cursor-pointer" data-tab="upload">📄 Ajouter des fichiers</button>
-        <button class="src-tab py-3 border-b-2 transition cursor-pointer" data-tab="folders">📁 Dossiers sources</button>
-        <button class="src-tab py-3 border-b-2 transition cursor-pointer" data-tab="index">⚡ Lancer l'indexation</button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto p-5 space-y-5">
-        <!-- TAB 1: Upload files -->
-        <div id="tabUpload" class="src-tab-panel space-y-4">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1">Dossier projet de destination (optionnel)</label>
-              <input id="uploadProjectInput" list="existingProjectsList" type="text" placeholder="ex: MAICAL, Protocoles, Divers…" class="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-emerald-500" />
-              <datalist id="existingProjectsList"></datalist>
-            </div>
-            <div class="flex items-end">
-              <label class="inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 pb-2 cursor-pointer">
-                <input id="uploadAutoIndex" type="checkbox" checked class="rounded accent-emerald-600" />
-                Lancer l'indexation automatiquement après import
-              </label>
-            </div>
-          </div>
-
-          <div id="dropZone" class="rounded-2xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 hover:border-emerald-500 dark:hover:border-emerald-500 bg-zinc-50 dark:bg-zinc-950/60 p-8 text-center transition cursor-pointer">
-            <input id="fileUploadInput" type="file" multiple accept=".pdf,.docx,.pptx,.xlsx,.xls,.csv,.eml,.msg,.txt,.md" class="hidden" />
-            <div class="mx-auto mb-2 inline-flex h-11 w-11 items-center justify-center rounded-full bg-emerald-600/12 text-emerald-600 dark:text-emerald-400 text-xl">⬆</div>
-            <p class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Glissez-déposez vos documents ici ou cliquez pour parcourir</p>
-            <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">Formats supportés : PDF, DOCX, PPTX, XLSX, XLS, CSV, EML, MSG, TXT, MD · Stockés dans <code class="text-[11px]">Imports_Manuels/</code></p>
-          </div>
-
-          <div id="manualFilesSection" class="space-y-2">
-            <div class="flex items-center justify-between">
-              <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Documents importés manuellement (<span id="manualFilesCount">0</span>)</h3>
-            </div>
-            <div id="manualFilesList" class="divide-y divide-zinc-200/70 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/40 max-h-52 overflow-y-auto text-xs"></div>
-          </div>
-        </div>
-
-        <!-- TAB 2: Folders -->
-        <div id="tabFolders" class="src-tab-panel hidden space-y-5">
+        <!-- Tab Automations -->
+        <div data-cfg-panel="automations" class="hidden space-y-4">
           <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-3">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Ajouter un dossier au RAG</h3>
-            <div class="flex gap-2">
-              <input id="addFolderPath" type="text" placeholder="C:\Users\VotreNom\Documents\..." class="flex-1 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-emerald-500" />
-              <button id="btnPickFolder" type="button" class="rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition cursor-pointer whitespace-nowrap">
-                📂 Parcourir…
-              </button>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-4 text-xs">
-              <label class="inline-flex items-center gap-1.5 cursor-pointer text-zinc-700 dark:text-zinc-300">
-                <input type="radio" name="folderMode" value="direct" checked class="accent-emerald-600" />
-                <span><strong>Indexation directe</strong> (lecture seule, immédiat)</span>
-              </label>
-              <label class="inline-flex items-center gap-1.5 cursor-pointer text-zinc-700 dark:text-zinc-300">
-                <input type="radio" name="folderMode" value="mirror" class="accent-emerald-600" />
-                <span><strong>Miroir SharePoint</strong> (<code class="text-[11px]">Sources.txt</code>, copie locale sans photos)</span>
-              </label>
-            </div>
-
-            <div id="folderExcludesWrap" class="hidden">
-              <label class="block text-xs text-zinc-500 mb-1">Sous-dossiers à exclure (un chemin par ligne, optionnel)</label>
-              <textarea id="addFolderExcludes" rows="2" placeholder="C:\...\SousDossierAExclure" class="w-full rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs text-zinc-900 dark:text-zinc-100 outline-none focus:border-emerald-500"></textarea>
-            </div>
-
-            <div class="flex justify-end">
-              <button id="btnAddFolder" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 text-xs font-semibold transition cursor-pointer">
-                + Ajouter ce dossier
-              </button>
-            </div>
-          </div>
-
-          <div class="space-y-2">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Dossiers directs indexés (<code class="text-[11px]">DOCS_DIRS</code>)</h3>
-            <div id="directDirsList" class="divide-y divide-zinc-200/70 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/40 text-xs"></div>
-          </div>
-
-          <div class="space-y-2">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-500">Sources SharePoint miroir (<code class="text-[11px]">Sources.txt</code>)</h3>
-            <div id="mirrorDirsList" class="divide-y divide-zinc-200/70 dark:divide-zinc-800 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950/40 text-xs max-h-60 overflow-y-auto"></div>
-          </div>
-        </div>
-
-        <!-- TAB 3: Indexing & Progress -->
-        <div id="tabIndex" class="src-tab-panel hidden space-y-4">
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <button data-index-mode="quick" class="idx-trigger text-left rounded-2xl border border-zinc-200 dark:border-zinc-800 hover:border-emerald-500 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-1.5 transition cursor-pointer">
-              <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">⚡ Indexation rapide</div>
-              <p class="text-xs text-zinc-500 dark:text-zinc-400">Indexe uniquement les fichiers ajoutés ou modifiés dans les dossiers directs et imports manuels.</p>
-            </button>
-            <button data-index-mode="outlook" class="idx-trigger text-left rounded-2xl border border-zinc-200 dark:border-zinc-800 hover:border-emerald-500 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-1.5 transition cursor-pointer">
-              <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">✉ Outlook + Index</div>
-              <p class="text-xs text-zinc-500 dark:text-zinc-400">Exporte les nouveaux mails d'Outlook Classique (IFPC + INRAE) puis met à jour Qdrant.</p>
-            </button>
-            <button data-index-mode="full" class="idx-trigger text-left rounded-2xl border border-zinc-200 dark:border-zinc-800 hover:border-amber-500 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-1.5 transition cursor-pointer">
-              <div class="text-sm font-semibold text-zinc-900 dark:text-zinc-100">🔄 Sync complète</div>
-              <p class="text-xs text-zinc-500 dark:text-zinc-400">Lance <code class="text-[11px]">sync_rag.ps1</code> : miroir SharePoint (<code class="text-[11px]">Sources.txt</code>) + Outlook + Qdrant.</p>
-            </button>
-          </div>
-
-          <div class="flex items-center justify-between rounded-xl border border-zinc-200 dark:border-zinc-800 px-3.5 py-2.5 text-xs">
-            <span class="text-zinc-600 dark:text-zinc-400">Reconstruire entièrement la base vectorielle depuis zéro (plus long)</span>
-            <button data-index-mode="force" class="idx-trigger rounded-lg border border-rose-500/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 px-3 py-1 font-medium transition cursor-pointer">
-              Forcer la ré-indexation
-            </button>
-          </div>
-
-          <!-- Live Progress -->
-          <div id="indexProgressBox" class="hidden rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-4 space-y-3">
-            <div class="flex items-center justify-between gap-2 text-xs">
-              <span id="indexProgressLabel" class="font-semibold text-zinc-800 dark:text-zinc-200">Préparation…</span>
-              <span id="indexProgressPct" class="font-mono text-zinc-500">0 %</span>
-            </div>
-            <div class="h-2 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-              <div id="indexProgressBar" class="h-full bg-emerald-600 transition-all duration-150" style="width: 0%"></div>
-            </div>
-            <div id="indexProgressCounters" class="flex flex-wrap gap-3 text-[11px] text-zinc-500 dark:text-zinc-400"></div>
-            <pre id="indexLogOutput" class="max-h-48 overflow-y-auto rounded-xl bg-zinc-900 text-zinc-200 p-3 text-[11px] font-mono leading-relaxed whitespace-pre-wrap"></pre>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Connected Hub Modal (Briefing/Agenda, Zotero, Graph/Versions, Memory, Automations/APIs) -->
-  <div id="hubModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-    <div class="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden">
-      <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 px-5 py-3.5">
-        <div>
-          <h2 class="text-base font-semibold text-zinc-900 dark:text-zinc-100">⚡ Hub Connecté · Automations, Graphe &amp; Connecteurs</h2>
-          <p class="text-xs text-zinc-500 dark:text-zinc-400">Outlook Agenda/Brouillons (HITL), Zotero local, LightRAG SQLite, Mémoire &amp; APIs externes.</p>
-        </div>
-        <button id="hubCloseBtn" class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">✕</button>
-      </div>
-
-      <div class="flex items-center gap-1.5 px-5 pt-3 pb-2 border-b border-zinc-200 dark:border-zinc-800 overflow-x-auto text-xs font-medium">
-        <button class="hub-tab rounded-lg px-3 py-1.5 transition cursor-pointer bg-emerald-600 text-white" data-hub-tab="briefing">☀️ Briefing &amp; Agenda</button>
-        <button class="hub-tab rounded-lg px-3 py-1.5 transition cursor-pointer text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" data-hub-tab="zotero">📚 Zotero</button>
-        <button class="hub-tab rounded-lg px-3 py-1.5 transition cursor-pointer text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" data-hub-tab="graph">🕸️ Graphe &amp; Versions</button>
-        <button class="hub-tab rounded-lg px-3 py-1.5 transition cursor-pointer text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" data-hub-tab="memory">🧠 Mémoire</button>
-        <button class="hub-tab rounded-lg px-3 py-1.5 transition cursor-pointer text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800" data-hub-tab="automation">⚙️ Automations &amp; APIs</button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
-        <!-- Tab 1: Briefing & Agenda & Draft -->
-        <section data-hub-panel="briefing" class="space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Briefing quotidien &amp; Agenda Outlook</div>
-            <button id="btnRefreshBriefing" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white px-3 py-1.5 text-xs font-medium cursor-pointer">↻ Actualiser le briefing</button>
-          </div>
-          <div id="hubBriefingContent" class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-3 text-zinc-700 dark:text-zinc-300">
-            Cliquez sur « Actualiser le briefing » pour charger les mails récents, actions détectées et réunions Outlook.
-          </div>
-          <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 p-4 space-y-2.5">
-            <div class="text-xs font-semibold text-zinc-800 dark:text-zinc-200">✉️ Créer un brouillon Outlook (Human-in-the-Loop : jamais envoyé automatiquement)</div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input id="draftTo" type="text" placeholder="Destinataire(s) ex: nom@domaine.fr" class="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-1.5 text-xs outline-none focus:border-emerald-500" />
-              <input id="draftSubject" type="text" placeholder="Objet du mail" class="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-1.5 text-xs outline-none focus:border-emerald-500" />
-            </div>
-            <textarea id="draftBody" rows="3" placeholder="Corps du brouillon…" class="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs outline-none focus:border-emerald-500"></textarea>
-            <div class="flex items-center justify-between gap-2">
-              <label class="inline-flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
-                <input id="draftOpenWindow" type="checkbox" checked class="rounded" /> Ouvrir la fenêtre Outlook pour relecture
-              </label>
-              <button id="btnSaveDraft" class="rounded-lg bg-zinc-900 dark:bg-emerald-700 hover:bg-zinc-800 dark:hover:bg-emerald-600 text-white px-3 py-1.5 font-medium cursor-pointer">Enregistrer dans Brouillons</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- Tab 2: Zotero -->
-        <section data-hub-panel="zotero" class="hidden space-y-3">
-          <div id="hubZoteroStats" class="text-zinc-500 dark:text-zinc-400">Chargement des statistiques Zotero…</div>
-          <div class="flex gap-2">
-            <input id="zoteroQuery" type="text" placeholder="Rechercher dans Zotero (sujet, auteur, DOI, espèce…)" class="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs outline-none focus:border-emerald-500" />
-            <button id="btnSearchZotero" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 font-medium cursor-pointer">Rechercher</button>
-          </div>
-          <div id="hubZoteroResults" class="space-y-2"></div>
-        </section>
-
-        <!-- Tab 3: Knowledge Graph & Versions -->
-        <section data-hub-panel="graph" class="hidden space-y-4">
-          <div class="flex flex-wrap gap-2">
-            <input id="graphQuery" type="text" placeholder="Explorer une entité (projet, personne, domaine…)" class="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs outline-none focus:border-emerald-500" />
-            <button id="btnSearchGraph" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white px-3.5 py-2 font-medium cursor-pointer">Explorer</button>
-            <button id="btnRebuildGraph" class="rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-3 py-2 font-medium cursor-pointer">↻ Reconstruire</button>
-          </div>
-          <div id="hubGraphResults" class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-2"></div>
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="font-semibold text-zinc-800 dark:text-zinc-200">🗂️ Versions multiples / doublons détectés</span>
-              <button id="btnCheckVersions" class="rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-2.5 py-1 cursor-pointer">Analyser</button>
-            </div>
-            <div id="hubVersionsResults" class="space-y-1.5 text-zinc-600 dark:text-zinc-400"></div>
-          </div>
-        </section>
-
-        <!-- Tab 4: Persistent Agent Memory -->
-        <section data-hub-panel="memory" class="hidden space-y-3">
-          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-            <select id="memCategory" class="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-2 text-xs">
-              <option value="general">Général</option>
-              <option value="preference">Préférence</option>
-              <option value="decision">Décision</option>
-              <option value="project">Projet</option>
-              <option value="person">Interlocuteur</option>
-              <option value="action">Action à suivre</option>
-            </select>
-            <input id="memProject" type="text" placeholder="Projet (optionnel)" class="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-2 text-xs" />
-            <input id="memContent" type="text" placeholder="Fait, décision ou préférence à retenir…" class="sm:col-span-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-2 text-xs" />
-          </div>
-          <div class="flex justify-end">
-            <button id="btnAddMemory" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white px-3.5 py-1.5 font-medium cursor-pointer">+ Enregistrer en mémoire</button>
-          </div>
-          <div id="hubMemoryList" class="space-y-2"></div>
-        </section>
-
-        <!-- Tab 5: Automations & External APIs -->
-        <section data-hub-panel="automation" class="hidden space-y-4">
-          <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-            <div class="font-semibold text-zinc-800 dark:text-zinc-200">Veille automatique en arrière-plan</div>
-            <label class="flex items-center justify-between gap-3">
+            <div class="font-semibold text-sm text-zinc-800 dark:text-zinc-200">Automations silencieuses dans l'app</div>
+            <label class="flex items-center justify-between gap-3 cursor-pointer">
               <span>Surveillance temps réel des fichiers (<code>watchdog</code> → réindexation auto)</span>
-              <input id="autoWatcherToggle" type="checkbox" class="h-4 w-4" />
+              <input id="autoWatcherToggle" type="checkbox" class="h-4 w-4 accent-emerald-600" />
             </label>
             <label class="flex items-center justify-between gap-3">
               <span>Synchro Outlook incrémentale auto (avec purge corbeille)</span>
-              <select id="autoOutlookPoll" class="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-1">
+              <select id="autoOutlookPoll" class="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5">
                 <option value="0">Désactivée</option>
                 <option value="15">Toutes les 15 min</option>
                 <option value="30">Toutes les 30 min</option>
                 <option value="60">Toutes les 60 min</option>
               </select>
             </label>
+            <label class="flex items-center justify-between gap-3">
+              <span>Synchro complète silencieuse (SharePoint + Outlook + Index)</span>
+              <select id="autoFullSync" class="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5">
+                <option value="0">Désactivée</option>
+                <option value="30">Toutes les 30 min</option>
+                <option value="60">Toutes les 60 min</option>
+                <option value="180">Toutes les 3 heures</option>
+              </select>
+            </label>
             <div class="flex justify-end">
-              <button id="btnSaveAutomation" class="rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white px-3.5 py-1.5 font-medium cursor-pointer">Appliquer</button>
+              <button id="btnSaveAutomation" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-1.5 font-semibold cursor-pointer">Appliquer</button>
             </div>
-            <div id="hubAutoEvents" class="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 space-y-1"></div>
+            <div id="hubAutoEvents" class="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 space-y-1 pt-2 border-t border-zinc-200/70 dark:border-zinc-800"></div>
           </div>
 
+          <!-- Windows Scheduled Task Zero-Popup Migration -->
+          <div class="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-semibold text-sm text-zinc-900 dark:text-zinc-100">Tâche planifiée Windows (0 popup CMD / PowerShell)</div>
+              <button id="btnMigrateTask" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-3.5 py-1.5 text-xs font-semibold cursor-pointer">Configurer en mode silencieux</button>
+            </div>
+            <p class="text-xs text-zinc-500 dark:text-zinc-400">Remplace tout appel PowerShell horaire par <code>pythonw.exe -m local_doc_rag.sync_engine</code> (sous-système GUI Windows : aucune fenêtre console ne s'affiche jamais).</p>
+            <div id="scheduledTasksList" class="text-[11px] font-mono text-zinc-600 dark:text-zinc-400"></div>
+          </div>
+        </div>
+
+        <!-- Tab Diagnostics & External APIs -->
+        <div data-cfg-panel="diagnostics" class="hidden space-y-4">
+          <div id="diagnosticsBox" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5"></div>
           <div class="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 p-4 space-y-2">
-            <div class="font-semibold text-zinc-800 dark:text-zinc-200">🔌 Points de connexion externes (Open WebUI, Cherry Studio, Cursor, n8n, Power Automate)</div>
+            <div class="font-semibold text-sm text-zinc-800 dark:text-zinc-200">Points de connexion externes (MCP, OpenAI, Webhook)</div>
             <div class="grid gap-1.5 font-mono text-[11px]">
               <div><span class="text-emerald-600 dark:text-emerald-400 font-semibold">MCP Streamable HTTP :</span> <code>http://127.0.0.1:8765/mcp</code></div>
-              <div><span class="text-emerald-600 dark:text-emerald-400 font-semibold">API OpenAI-compatible :</span> <code>http://127.0.0.1:8765/v1</code> (modèles <code>personal-rag</code>, <code>personal-rag-search</code>)</div>
-              <div><span class="text-emerald-600 dark:text-emerald-400 font-semibold">Webhook local :</span> <code>POST http://127.0.0.1:8765/api/webhook/trigger</code> (actions : <code>sync</code>, <code>outlook_sync</code>, <code>briefing</code>, <code>search</code>, <code>graph_rebuild</code>)</div>
+              <div><span class="text-emerald-600 dark:text-emerald-400 font-semibold">API OpenAI-compatible :</span> <code>http://127.0.0.1:8765/v1</code></div>
+              <div><span class="text-emerald-600 dark:text-emerald-400 font-semibold">Webhook local :</span> <code>POST http://127.0.0.1:8765/api/webhook/trigger</code></div>
             </div>
           </div>
-        </section>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 border-t border-zinc-200 dark:border-zinc-800 px-5 py-3.5 bg-zinc-50 dark:bg-zinc-950/40">
+        <button type="button" data-close-modal="settingsModal" class="rounded-xl border border-zinc-200 dark:border-zinc-700 px-4 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer">Fermer</button>
+        <button id="btnSaveProvider" type="button" class="rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 text-xs font-semibold shadow-xs transition cursor-pointer">Enregistrer les paramètres IA</button>
       </div>
     </div>
   </div>
 
-  <!-- Toast -->
-  <div id="toast" class="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-4 py-2.5 text-xs font-medium text-zinc-800 dark:text-zinc-100 shadow-lg opacity-0 translate-y-2 pointer-events-none transition-all duration-200"></div>
+  <!-- ==================== MODAL: COMMAND PALETTE (Ctrl+K) ==================== -->
+  <div id="cmdPaletteModal" class="fixed inset-0 z-50 hidden items-start justify-center bg-black/55 backdrop-blur-xs pt-20 p-4">
+    <div class="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden">
+      <div class="flex items-center gap-2.5 px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
+        <svg class="w-4 h-4 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="cmdPaletteInput" type="text" placeholder="Aller à une vue, changer de modèle, lancer une synchro…" class="flex-1 bg-transparent text-sm outline-none text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400" />
+        <span class="text-[10px] font-mono text-zinc-400 px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-700">ESC</span>
+      </div>
+      <div id="cmdPaletteList" class="max-h-80 overflow-y-auto p-2 space-y-0.5"></div>
+    </div>
+  </div>
 
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-4 py-2.5 text-xs font-medium text-zinc-800 dark:text-zinc-100 shadow-xl opacity-0 translate-y-2 pointer-events-none transition-all duration-200"></div>
+
+  <!-- Bundled 100 % Offline Visual Libraries -->
+  <script src="/static/vendor/chart.umd.min.js" defer></script>
+  <script src="/static/vendor/mermaid.min.js" defer></script>
+  <script src="/static/vendor/katex/katex.min.js" defer></script>
+
+  <!-- Unified Application Entrypoint -->
   <script type="module" src="/static/app.js"></script>
-  <script type="module" src="/static/hub.js"></script>
 </body>
 </html>

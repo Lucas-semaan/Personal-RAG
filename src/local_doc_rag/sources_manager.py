@@ -395,13 +395,41 @@ def _pick_folder_windows_explorer() -> str | None:
     def _sta_worker() -> None:
         ole32 = ctypes.WinDLL("ole32")
         user32 = ctypes.WinDLL("user32")
+        kernel32 = ctypes.WinDLL("kernel32")
+
         user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        user32.AttachThreadInput.restype = wintypes.BOOL
+        user32.CreateWindowExW.argtypes = [
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+        ]
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.DestroyWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.BringWindowToTop.argtypes = [wintypes.HWND]
+        user32.AllowSetForegroundWindow.argtypes = [wintypes.DWORD]
         ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+
+        # Per-Monitor DPI Aware V2 (-4) so Windows 11 File Explorer renders crisp & full-sized
+        try:
+            user32.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+            user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+            user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+        except Exception:
+            pass
 
         hr_init = ole32.CoInitializeEx(None, coinit_apartmentthreaded)
         need_uninit = hr_init in (0, 1)  # S_OK or S_FALSE
         dlg_ptr = ctypes.c_void_p()
         item_ptr = ctypes.c_void_p()
+        owner_hwnd: int | None = None
+        attached = False
+        fg_tid = 0
+        cur_tid = kernel32.GetCurrentThreadId()
         try:
             hr = ole32.CoCreateInstance(
                 ctypes.byref(clsid_file_open),
@@ -436,7 +464,22 @@ def _pick_folder_windows_explorer() -> str | None:
                 fn_set_title(dlg_ptr, "Sélectionner un dossier à ajouter au RAG local")
                 fn_set_ok_label(dlg_ptr, "Sélectionner ce dossier")
 
-                owner_hwnd = user32.GetForegroundWindow()
+                # Invisible WS_EX_TOPMOST owner + AttachThreadInput forces File Explorer strictly to the foreground
+                fg_hwnd = user32.GetForegroundWindow()
+                if fg_hwnd:
+                    fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None)
+                    if fg_tid and fg_tid != cur_tid:
+                        attached = bool(user32.AttachThreadInput(fg_tid, cur_tid, True))
+                # WS_EX_TOPMOST (0x8) | WS_EX_TOOLWINDOW (0x80), WS_POPUP (0x80000000)
+                owner_hwnd = user32.CreateWindowExW(
+                    0x00000088, "STATIC", "", 0x80000000,
+                    0, 0, 0, 0, None, None, None, None,
+                )
+                if owner_hwnd:
+                    user32.AllowSetForegroundWindow(0xFFFFFFFF)  # ASFW_ANY
+                    user32.SetForegroundWindow(owner_hwnd)
+                    user32.BringWindowToTop(owner_hwnd)
+
                 hr_show = fn_show(dlg_ptr, owner_hwnd)
                 if hr_show != 0:
                     # User cancelled (ERROR_CANCELLED = 0x800704C7) or closed dialog
@@ -468,6 +511,10 @@ def _pick_folder_windows_explorer() -> str | None:
         except Exception as exc:
             result_box["error"] = str(exc)
         finally:
+            if owner_hwnd:
+                user32.DestroyWindow(owner_hwnd)
+            if attached and fg_tid:
+                user32.AttachThreadInput(fg_tid, cur_tid, False)
             if need_uninit:
                 ole32.CoUninitialize()
 

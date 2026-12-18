@@ -62,6 +62,27 @@ BUILTIN_SKILLS: list[dict[str, str]] = [
         "placeholder": "/memoire Toujours privilégier les protocoles 2026 validés",
         "icon": "🧠",
     },
+    {
+        "command": "/visuel",
+        "title": "Générer un graphique ou schéma",
+        "description": "Produit un graphique Chart.js, diagramme Mermaid ou tableau de bord visuel Canvas depuis vos données.",
+        "placeholder": "/visuel compare les résultats pH et densité par lot",
+        "icon": "📊",
+    },
+    {
+        "command": "/slides",
+        "title": "Générer un PowerPoint (.pptx)",
+        "description": "Génère une présentation sourcée prête à exporter en .pptx en 1 clic sur votre modèle maître.",
+        "placeholder": "/slides point avancement MAICAL 5 slides",
+        "icon": "🎞️",
+    },
+    {
+        "command": "/docx",
+        "title": "Générer un document Word (.docx)",
+        "description": "Rédige une note, un compte-rendu ou un rapport Word aux couleurs de la charte (export 1-clic).",
+        "placeholder": "/docx compte-rendu COPIL MAICAL",
+        "icon": "📄",
+    },
 ]
 
 
@@ -299,6 +320,89 @@ def resolve_slash_command(
             "direct_markdown": f"Mémoire enregistrée (`{mem['id']}`) : **{mem['content']}**",
             "enable_draft_action": False,
             "meta": saved,
+        }
+
+    if cmd == "/visuel":
+        topic = arg or project or "synthèse visuelle du projet"
+        return {
+            "command": "/visuel",
+            "effective_query": topic,
+            "extra_context": (
+                "MODE SORTIE GRAPHIQUE PRIORITAIRE (façon Gemini Visuel / Canvas) :\n"
+                "L'utilisateur demande explicitement une visualisation claire et exploitable.\n"
+                "- Produis au moins un bloc graphique adapté aux données trouvées :\n"
+                "  * ```chart (JSON Chart.js valide : type bar/line/doughnut/radar/scatter, title, labels, datasets)\n"
+                "  * OU ```mermaid (flowchart, gantt, timeline, mindmap, sequenceDiagram)\n"
+                "  * OU ```html-artifact (carte KPI / tableau de bord HTML/CSS autonome moderne, responsive, lisible en thème sombre et clair)\n"
+                "- Ajoute une courte légende analytique sourcée ([1], [2]…) sous le visuel."
+            ),
+            "direct_markdown": None,
+            "enable_draft_action": False,
+            "meta": {"topic": topic, "force_visual": True},
+        }
+
+    if cmd == "/slides":
+        topic = arg or project or "synthèse projet"
+        return {
+            "command": "/slides",
+            "effective_query": topic,
+            "extra_context": (
+                "MODE GÉNÉRATION DE PRÉSENTATION POWERPOINT (.pptx sur modèle maître) :\n"
+                "1. Rédige d'abord un bref résumé du plan de la présentation.\n"
+                "2. Fournis OBLIGATOIREMENT un bloc ```slides-json contenant un objet JSON valide avec `filename` et `slides` "
+                "(types supportés : cover, agenda, bullets, two_columns, table, kpi_two_columns, process, steps_cards, closing).\n"
+                "Exemple :\n"
+                "```slides-json\n"
+                "{\n"
+                '  "filename": "Synthese_Projet.pptx",\n'
+                '  "slides": [\n'
+                '    {"type": "cover", "title": "Titre", "subtitle": "Sous-titre", "date": "2026"},\n'
+                '    {"type": "bullets", "title": "Points clés", "bullets": ["Point 1", "Point 2"]},\n'
+                '    {"type": "closing", "text": "Merci pour votre attention"}\n'
+                "  ]\n"
+                "}\n"
+                "```\n"
+                "Appuie-toi strictement sur les extraits sources fournis et cite-les dans les notes présentateur (`notes`)."
+            ),
+            "direct_markdown": None,
+            "enable_draft_action": False,
+            "enable_slides_action": True,
+            "meta": {"topic": topic},
+        }
+
+    if cmd in {"/docx", "/word"}:
+        topic = arg or project or "note de synthèse"
+        return {
+            "command": "/docx",
+            "effective_query": topic,
+            "extra_context": (
+                "MODE GÉNÉRATION DE DOCUMENT WORD (.docx conforme Charte IFPC) :\n"
+                "1. Rédige un court résumé du document.\n"
+                "2. Fournis OBLIGATOIREMENT un bloc ```docx-json contenant un JSON strict valide avec : "
+                "`filename`, `title`, `subtitle`, `project`, `summary`, et `sections` "
+                "(types supportés : heading [level 1-3, text], paragraph [text], bullets [items], numbered [items], "
+                "table [headers, rows], callout [title, text, tone: primary|accent|gold|info], kpis [items: {label,value,detail}]).\n"
+                "Exemple :\n"
+                "```docx-json\n"
+                "{\n"
+                '  "filename": "Note_Synthese_Projet.docx",\n'
+                '  "title": "Note de synthèse",\n'
+                '  "subtitle": "Point d\'avancement",\n'
+                '  "project": "MAICAL",\n'
+                '  "summary": "Résumé exécutif en 2 phrases.",\n'
+                '  "sections": [\n'
+                '    {"type": "heading", "level": 1, "text": "1. Contexte"},\n'
+                '    {"type": "paragraph", "text": "Texte avec **mots clés en gras**."},\n'
+                '    {"type": "table", "headers": ["Action", "Responsable", "Échéance"], "rows": [["Validation", "Équipe", "Q1"]]}\n'
+                "  ]\n"
+                "}\n"
+                "```\n"
+                "Appuie-toi uniquement sur les extraits sources fournis."
+            ),
+            "direct_markdown": None,
+            "enable_draft_action": False,
+            "enable_docx_action": True,
+            "meta": {"topic": topic},
         }
 
     return None

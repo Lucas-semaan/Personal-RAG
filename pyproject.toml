@@ -21,6 +21,7 @@ dependencies = [
     "pillow>=10.0.0",
     "httpx>=0.27.0",
     "pywin32>=306; sys_platform == 'win32'",
+    "pystray>=0.19.5; sys_platform == 'win32'",
     "watchdog>=7.1.1",
     "rapidocr-onnxruntime>=1.4.4",
 ]
@@ -29,6 +30,7 @@ dependencies = [
 local-doc-rag-index = "local_doc_rag.indexer:main"
 local-doc-rag-mcp = "local_doc_rag.mcp_server:main"
 local-doc-rag-outlook = "local_doc_rag.outlook_sync:main"
+local-doc-rag-sync = "local_doc_rag.sync_engine:main"
 local-doc-rag-web = "local_doc_rag.web_app:main"
 
 [build-system]

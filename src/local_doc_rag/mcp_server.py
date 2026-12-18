@@ -35,6 +35,7 @@ from .outlook_connectors import (
 from .outlook_sync import sync_outlook_to_dir as _sync_outlook_to_dir
 from .parsers import extract_structured_text as _extract_structured_text
 from .parsers import inspect_source as _inspect_source
+from .docx_builder import build_docx as _build_docx
 from .pptx_builder import build_pptx as _build_pptx
 from .pptx_builder import list_templates as _list_templates
 from .pptx_builder import validate_pptx as _validate_pptx
@@ -200,6 +201,40 @@ def validate_pptx(file_path: str) -> dict[str, Any]:
         file_path: Chemin absolu du fichier .pptx a controler.
     """
     return _validate_pptx(file_path=file_path)
+
+
+@mcp.tool()
+def build_docx(
+    title: str,
+    sections: list[dict[str, Any]],
+    subtitle: str = "",
+    project: str = "",
+    summary: str = "",
+    output_filename: str | None = None,
+    output_path: str | None = None,
+) -> dict[str, Any]:
+    """Genere un document Word (.docx) structure conforme a la charte graphique (Charte.txt : Abel/Roboto, vert #628d17, orange #ee8c00).
+
+    Args:
+        title: Titre principal du document.
+        sections: Liste ordonnee de sections (heading, paragraph, bullets, numbered, table, callout, kpis, page_break).
+        subtitle: Sous-titre optionnel.
+        project: Nom du projet optionnel affiche dans le bandeau et l'en-tete.
+        summary: Synthese executive optionnelle affichee en encadre d'ouverture.
+        output_filename: Nom du fichier .docx a enregistrer dans OUTPUTS_DIR (optionnel).
+        output_path: Chemin absolu alternatif (optionnel).
+    """
+    settings = load_settings()
+    return _build_docx(
+        outputs_dir=settings.outputs_dir,
+        title=title,
+        sections=sections,
+        subtitle=subtitle,
+        project=project,
+        summary=summary,
+        output_filename=output_filename,
+        output_path=output_path,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@ outputs/
 Sources.txt
 Charte.txt
 *.log
+*.log.*
 .sync_rag.lock
 
 # Modeles Office internes (conserver uniquement templates/README.md)

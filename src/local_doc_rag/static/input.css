@@ -1,11 +1,38 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-brand: #628d17;
+  --color-brand-hover: #537813;
+  --color-brand-lime: #eaf066;
+  --color-brand-orange: #ee8c00;
+  --color-brand-gold: #e7c275;
+  --color-brand-link: #67a5db;
+  --color-brand-gray: #f6f8f9;
+  --color-brand-ink: #2a2a2a;
+  --color-obsidian-950: #0c0f0b;
+  --color-obsidian-900: #131812;
+  --color-obsidian-850: #192018;
+  --color-obsidian-800: #232c20;
+  --font-display: "Abel", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
 @layer base {
   html, body {
     height: 100%;
-    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-family: "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, .font-display {
+    font-family: "Abel", "Segoe UI", system-ui, sans-serif;
+    letter-spacing: 0.01em;
+  }
+
+  a {
+    color: #67a5db;
   }
 
   ::-webkit-scrollbar {
@@ -16,60 +43,87 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(113, 113, 122, 0.35);
+    background: rgba(98, 141, 23, 0.34);
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(113, 113, 122, 0.55);
+    background: rgba(98, 141, 23, 0.6);
   }
 }
 
-/* Rendered Markdown prose (clean, scoped, dark/light aware) */
+/* Brand ambient subtle glow for Gemini/Antigravity feel in dark mode */
+.dark .brand-ambient-bg {
+  background-image:
+    radial-gradient(ellipse 60% 35% at 50% -8%, rgba(98, 141, 23, 0.16), transparent 70%),
+    radial-gradient(ellipse 35% 25% at 85% 0%, rgba(238, 140, 0, 0.07), transparent 65%);
+}
+
+/* Rendered Markdown prose (Charte.txt Abel headings + Roboto body) */
 .md-prose {
+  font-family: "Roboto", "Segoe UI", system-ui, sans-serif;
   font-size: 0.9375rem;
-  line-height: 1.68;
+  line-height: 1.7;
   word-break: break-word;
 }
-.md-prose h1, .md-prose h2, .md-prose h3 {
+.md-prose h1, .md-prose h2, .md-prose h3, .md-prose h4 {
+  font-family: "Abel", "Segoe UI", system-ui, sans-serif;
   font-weight: 600;
-  line-height: 1.3;
-  margin-top: 1rem;
+  line-height: 1.28;
+  margin-top: 1.15rem;
   margin-bottom: 0.45rem;
+  letter-spacing: 0.015em;
 }
-.md-prose h1 { font-size: 1.2rem; }
-.md-prose h2 { font-size: 1.075rem; }
-.md-prose h3 { font-size: 0.98rem; }
-.md-prose p { margin-bottom: 0.65rem; }
+.md-prose h1 { font-size: 1.45rem; color: #628d17; }
+.dark .md-prose h1 { color: #eaf066; }
+.md-prose h2 { font-size: 1.24rem; color: #628d17; }
+.dark .md-prose h2 { color: #e7c275; }
+.md-prose h3 { font-size: 1.08rem; }
+.md-prose h4 { font-size: 0.96rem; opacity: 0.9; }
+.md-prose p { margin-bottom: 0.7rem; }
 .md-prose p:last-child { margin-bottom: 0; }
 .md-prose ul, .md-prose ol {
-  margin: 0.4rem 0 0.75rem 1.35rem;
+  margin: 0.4rem 0 0.8rem 1.35rem;
 }
 .md-prose ul { list-style-type: disc; }
 .md-prose ol { list-style-type: decimal; }
-.md-prose li { margin-bottom: 0.25rem; }
+.md-prose li { margin-bottom: 0.28rem; }
 .md-prose strong { font-weight: 600; }
+.md-prose a {
+  color: #67a5db;
+  text-decoration: underline;
+  text-decoration-color: rgba(103, 165, 219, 0.45);
+}
+.md-prose a:hover {
+  text-decoration-color: #67a5db;
+}
 .md-prose blockquote {
-  border-left: 3px solid #628d17;
-  padding: 0.35rem 0.85rem;
-  margin: 0.6rem 0;
-  border-radius: 0 0.5rem 0.5rem 0;
-  background: rgba(98, 141, 23, 0.08);
+  border-left: 3px solid #ee8c00;
+  padding: 0.45rem 0.95rem;
+  margin: 0.7rem 0;
+  border-radius: 0 0.65rem 0.65rem 0;
+  background: rgba(238, 140, 0, 0.08);
 }
 .md-prose code {
-  font-family: Consolas, "Cascadia Code", ui-monospace, monospace;
+  font-family: "Cascadia Code", Consolas, ui-monospace, monospace;
   font-size: 0.82rem;
-  padding: 0.1rem 0.35rem;
-  border-radius: 0.35rem;
-  background: rgba(113, 113, 122, 0.14);
+  padding: 0.12rem 0.38rem;
+  border-radius: 0.375rem;
+  background: rgba(98, 141, 23, 0.14);
+}
+.dark .md-prose code {
+  color: #eaf066;
+  background: rgba(234, 240, 102, 0.1);
 }
 .md-prose pre {
-  padding: 0.85rem 1rem;
+  padding: 0.9rem 1.05rem;
   border-radius: 0.75rem;
   overflow-x: auto;
   margin: 0.7rem 0;
-  background: #111315;
-  color: #e4e4e7;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0b0e0a;
+  color: #e6ece2;
+  border: 1px solid rgba(234, 240, 102, 0.12);
+  font-size: 0.82rem;
+  line-height: 1.55;
 }
 .md-prose pre code {
   background: transparent;
@@ -78,9 +132,6 @@
 }
 .md-prose .md-table-wrap {
   overflow-x: auto;
-  margin: 0.7rem 0;
-  border-radius: 0.75rem;
-  border: 1px solid rgba(113, 113, 122, 0.22);
 }
 .md-prose table {
   width: 100%;
@@ -88,16 +139,69 @@
   font-size: 0.85rem;
 }
 .md-prose th, .md-prose td {
-  padding: 0.5rem 0.75rem;
+  padding: 0.52rem 0.78rem;
   text-align: left;
-  border-bottom: 1px solid rgba(113, 113, 122, 0.16);
+  border-bottom: 1px solid rgba(98, 141, 23, 0.16);
 }
 .md-prose th {
   font-weight: 600;
-  background: rgba(113, 113, 122, 0.1);
+  background: rgba(98, 141, 23, 0.12);
+}
+.dark .md-prose th {
+  color: #eaf066;
+  background: rgba(98, 141, 23, 0.22);
 }
 .md-prose tr:last-child td {
   border-bottom: none;
+}
+
+/* Visual widget action pills */
+.visual-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.22rem 0.52rem;
+  border-radius: 0.5rem;
+  font-size: 11px;
+  font-weight: 500;
+  color: #5c636a;
+  border: 1px solid transparent;
+  transition: all 140ms ease;
+  cursor: pointer;
+}
+.visual-btn:hover {
+  background: rgba(98, 141, 23, 0.12);
+  color: #2a2a2a;
+}
+.dark .visual-btn {
+  color: #a3afa0;
+}
+.dark .visual-btn:hover {
+  background: rgba(234, 240, 102, 0.1);
+  color: #eaf066;
+}
+
+/* Navigation item active state (Charte #628d17 / #eaf066) */
+.nav-item-active {
+  background: rgba(98, 141, 23, 0.14);
+  color: #4b6e10;
+  font-weight: 600;
+  border: 1px solid rgba(98, 141, 23, 0.28);
+}
+.dark .nav-item-active {
+  background: rgba(98, 141, 23, 0.22);
+  color: #eaf066;
+  border: 1px solid rgba(234, 240, 102, 0.22);
+}
+
+/* Antigravity Live Execution Trace card */
+.trace-card {
+  border: 1px solid rgba(98, 141, 23, 0.22);
+  background: rgba(98, 141, 23, 0.04);
+}
+.dark .trace-card {
+  border: 1px solid rgba(234, 240, 102, 0.14);
+  background: rgba(19, 24, 18, 0.85);
 }
 
 @keyframes pulseCursor {
@@ -107,10 +211,18 @@
 .typing-cursor {
   display: inline-block;
   width: 0.45rem;
-  height: 1rem;
-  margin-left: 0.2rem;
-  border-radius: 0.125rem;
+  height: 1.05rem;
+  margin-left: 0.22rem;
+  border-radius: 0.15rem;
   background: #628d17;
   vertical-align: text-bottom;
-  animation: pulseCursor 0.9s steps(2) infinite;
+  animation: pulseCursor 0.85s steps(2) infinite;
+}
+.dark .typing-cursor {
+  background: #eaf066;
+}
+
+/* KaTeX dark mode polish */
+.dark .katex {
+  color: #eef3ec;
 }

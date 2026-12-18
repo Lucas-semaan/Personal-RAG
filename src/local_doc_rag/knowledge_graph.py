@@ -493,3 +493,124 @@ def find_document_versions(
         "groups_found": len(version_sets),
         "version_groups": version_sets[:limit],
     }
+
+
+def build_outdated_versions_map(settings: Settings) -> dict[str, dict[str, Any]]:
+    """Return a map {normalized_old_file_path: latest_info} for fast O(1) version alerts on RAG cards."""
+    res = find_document_versions(settings, query="", project=None, limit=500)
+    out: dict[str, dict[str, Any]] = {}
+    for g in res.get("version_groups") or []:
+        latest = g.get("latest") or {}
+        for old in g.get("older_versions") or []:
+            fp = str(old.get("file_path") or "")
+            if fp:
+                out[fp.lower()] = {
+                    "file_name": latest.get("file_name", ""),
+                    "file_path": latest.get("file_path", ""),
+                    "date_iso": latest.get("date_iso", ""),
+                    "group_count": g.get("count", 2),
+                }
+    return out
+
+
+def get_graph_visual_data(
+    settings: Settings,
+    *,
+    entity: str = "",
+    limit: int = 55,
+) -> dict[str, Any]:
+    """Return {nodes, edges} for interactive force-directed graph visualization."""
+    ensure_graph_fresh(settings)
+    db_path = settings.graph_db_path
+    if not db_path.exists():
+        return {"nodes": [], "edges": [], "center_id": None}
+
+    con = sqlite3.connect(str(db_path), timeout=5.0)
+    try:
+        cur = con.cursor()
+        q_norm = _norm(entity)
+        selected_ids: set[str] = set()
+        center_id: str | None = None
+
+        if q_norm:
+            seeds = cur.execute(
+                """
+                SELECT id FROM nodes
+                WHERE norm_label LIKE ? OR LOWER(meta_json) LIKE ?
+                ORDER BY CASE kind WHEN 'project' THEN 0 WHEN 'person' THEN 1 WHEN 'organization' THEN 2 ELSE 3 END, weight DESC
+                LIMIT 3
+                """,
+                (f"%{q_norm}%", f"%{q_norm}%"),
+            ).fetchall()
+            seed_ids = [r[0] for r in seeds]
+            if not seed_ids:
+                return {"nodes": [], "edges": [], "center_id": None}
+            center_id = seed_ids[0]
+            selected_ids.update(seed_ids)
+            ph = ",".join("?" for _ in seed_ids)
+            nb_rows = cur.execute(
+                f"""
+                SELECT CASE WHEN src IN ({ph}) THEN dst ELSE src END AS nb_id
+                FROM edges
+                WHERE src IN ({ph}) OR dst IN ({ph})
+                ORDER BY weight DESC, last_date DESC
+                LIMIT ?
+                """,
+                [*seed_ids, *seed_ids, *seed_ids, max(10, limit)],
+            ).fetchall()
+            for (nid,) in nb_rows:
+                selected_ids.add(nid)
+        else:
+            # Top projects + people + organizations
+            for kind, lim in (("project", 14), ("person", 22), ("organization", 14)):
+                rows = cur.execute(
+                    "SELECT id FROM nodes WHERE kind = ? ORDER BY weight DESC LIMIT ?",
+                    (kind, lim),
+                ).fetchall()
+                for (nid,) in rows:
+                    selected_ids.add(nid)
+
+        if not selected_ids:
+            return {"nodes": [], "edges": [], "center_id": None}
+
+        id_list = list(selected_ids)[: max(15, limit + 10)]
+        ph = ",".join("?" for _ in id_list)
+        node_rows = cur.execute(
+            f"SELECT id, kind, label, weight, meta_json FROM nodes WHERE id IN ({ph})",
+            id_list,
+        ).fetchall()
+        nodes = [
+            {
+                "id": r[0],
+                "kind": r[1],
+                "label": r[2],
+                "weight": int(r[3] or 1),
+                "meta": json.loads(r[4] or "{}"),
+            }
+            for r in node_rows
+        ]
+        valid_ids = {n["id"] for n in nodes}
+        edge_rows = cur.execute(
+            f"""
+            SELECT src, dst, relation, weight, last_date
+            FROM edges
+            WHERE src IN ({ph}) AND dst IN ({ph})
+            ORDER BY weight DESC
+            LIMIT 160
+            """,
+            [*id_list, *id_list],
+        ).fetchall()
+        edges = [
+            {
+                "src": r[0],
+                "dst": r[1],
+                "relation": r[2],
+                "weight": int(r[3] or 1),
+                "last_date": r[4] or "",
+            }
+            for r in edge_rows
+            if r[0] in valid_ids and r[1] in valid_ids and r[0] != r[1]
+        ]
+        return {"nodes": nodes, "edges": edges, "center_id": center_id}
+    finally:
+        con.close()
